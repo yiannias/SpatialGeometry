@@ -1,0 +1,12 @@
+[package]
+name = "sdb_geometry"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+glam = "0.29"
+serde = { version = "1.0", features = ["derive"], optional = true }
+
+[features]
+default = []
+serialize = ["dep:serde"]
