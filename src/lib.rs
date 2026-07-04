@@ -11,6 +11,7 @@ pub mod math;
 pub mod distance;
 pub mod intersection;
 pub mod polygon;
+pub mod transform;
 
 pub use intersection::*;
 
@@ -21,6 +22,7 @@ pub use bezier::{Bezier, BezierCubic};
 pub use distance::*;
 pub use math::*;
 pub use polygon::*;
+pub use transform::Transform2D;
 
 #[cfg(test)]
 mod tests;
