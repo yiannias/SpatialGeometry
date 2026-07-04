@@ -8,11 +8,13 @@ pub mod vector;
 pub mod area;
 pub mod bezier;
 pub mod math;
+pub mod distance;
 
 pub use coordinate::Coordinate;
 pub use vector::Vector2;
 pub use area::Area;
 pub use bezier::{Bezier, BezierCubic};
+pub use distance::*;
 pub use math::*;
 
 #[cfg(test)]
