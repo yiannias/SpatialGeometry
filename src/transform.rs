@@ -64,6 +64,9 @@ impl Transform2D {
     }
 
     pub fn inverse(&self) -> Option<Transform2D> {
+        if self.inner.matrix2.determinant().abs() < 1e-15 {
+            return None;
+        }
         Some(Transform2D { inner: self.inner.inverse() })
     }
 

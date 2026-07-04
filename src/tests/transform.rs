@@ -94,3 +94,9 @@ fn test_mirror_x_axis() {
     assert!(approx_eq(p.x(), 1.0, 1e-10));
     assert!(approx_eq(p.y(), -2.0, 1e-10));
 }
+
+#[test]
+fn test_inverse_zero_scale_returns_none() {
+    let t = Transform2D::scale(0.0, 1.0);
+    assert!(t.inverse().is_none());
+}
