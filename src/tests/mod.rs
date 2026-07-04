@@ -5,6 +5,7 @@ pub mod coordinate_ext;
 pub mod vector_ext;
 pub mod distance;
 pub mod intersection;
+pub mod polygon;
 
 #[test]
 fn coordinate_distance() {

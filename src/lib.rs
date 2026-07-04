@@ -10,6 +10,7 @@ pub mod bezier;
 pub mod math;
 pub mod distance;
 pub mod intersection;
+pub mod polygon;
 
 pub use intersection::*;
 
@@ -19,6 +20,7 @@ pub use area::Area;
 pub use bezier::{Bezier, BezierCubic};
 pub use distance::*;
 pub use math::*;
+pub use polygon::*;
 
 #[cfg(test)]
 mod tests;
