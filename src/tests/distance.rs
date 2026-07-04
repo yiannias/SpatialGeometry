@@ -131,3 +131,13 @@ fn test_nearest_point_on_circle() {
     assert!(approx_eq(np.x(), 5.0, 1e-10));
     assert!(approx_eq(np.y(), 0.0, 1e-10));
 }
+
+
+#[test]
+fn test_signed_distance_to_line_degenerate() {
+    let p = Coordinate::new(5.0, 5.0);
+    let a = Coordinate::new(0.0, 0.0);
+    let b = Coordinate::new(0.0, 0.0);
+    let d = signed_distance_to_line(&p, &a, &b);
+    assert!(crate::math::approx_eq(d, 0.0, 1e-10));
+}

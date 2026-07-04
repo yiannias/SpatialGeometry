@@ -127,8 +127,15 @@ fn test_mirror_x_axis() {
 #[test]
 fn test_transform2d() {
     let c = Coordinate::new(1.0, 0.0);
-    // scale by 2, translate by (1, 1)
     let t = c.transform2d(2.0, 0.0, 0.0, 2.0, 1.0, 1.0);
     assert!(approx_eq(t.x(), 3.0, 1e-10));
     assert!(approx_eq(t.y(), 1.0, 1e-10));
+}
+
+#[test]
+fn test_mirror_degenerate_axis() {
+    let c = Coordinate::new(1.0, 2.0);
+    let axis = Coordinate::new(3.0, 3.0);
+    let m = c.mirror(&axis, &axis);
+    assert_eq!(m, c);
 }
