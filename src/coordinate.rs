@@ -58,6 +58,79 @@ impl Coordinate {
     pub fn translate(&self, dx: f64, dy: f64) -> Coordinate {
         Coordinate { inner: self.inner + DVec2::new(dx, dy) }
     }
+
+    pub fn angle(&self) -> f64 {
+        self.inner.y.atan2(self.inner.x)
+    }
+
+    pub fn squared(&self) -> f64 {
+        self.inner.length_squared()
+    }
+
+    pub fn dot(&self, other: &Coordinate) -> f64 {
+        self.inner.dot(other.inner)
+    }
+
+    pub fn norm(&self) -> Coordinate {
+        Coordinate { inner: self.inner.normalize() }
+    }
+
+    pub fn norm_to(&self, length: f64) -> Coordinate {
+        Coordinate { inner: self.inner.normalize() * length }
+    }
+
+    pub fn flip_xy(&self) -> Coordinate {
+        Coordinate::new(self.inner.y, self.inner.x)
+    }
+
+    pub fn rotate(&self, angle: f64) -> Coordinate {
+        let (sin, cos) = angle.sin_cos();
+        Coordinate::new(
+            self.inner.x * cos - self.inner.y * sin,
+            self.inner.x * sin + self.inner.y * cos,
+        )
+    }
+
+    pub fn perp(&self) -> Coordinate {
+        Coordinate::new(-self.inner.y, self.inner.x)
+    }
+
+    pub fn move_toward(&self, direction: f64, distance: f64) -> Coordinate {
+        let (sin, cos) = direction.sin_cos();
+        Coordinate::new(self.inner.x + cos * distance, self.inner.y + sin * distance)
+    }
+
+    pub fn move_to(&self, target: &Coordinate, distance: f64) -> Coordinate {
+        let dx = target.inner.x - self.inner.x;
+        let dy = target.inner.y - self.inner.y;
+        let len = (dx * dx + dy * dy).sqrt();
+        if len < 1e-15 {
+            return *self;
+        }
+        let t = (distance / len).min(1.0);
+        Coordinate::new(self.inner.x + dx * t, self.inner.y + dy * t)
+    }
+
+    pub fn mirror(&self, axis1: &Coordinate, axis2: &Coordinate) -> Coordinate {
+        let dx = axis2.inner.x - axis1.inner.x;
+        let dy = axis2.inner.y - axis1.inner.y;
+        let len2 = dx * dx + dy * dy;
+        if len2 < 1e-15 {
+            return axis2.translate(self.x() - axis1.x(), self.y() - axis1.y());
+        }
+        let dot = (self.inner.x - axis1.inner.x) * dx + (self.inner.y - axis1.inner.y) * dy;
+        let t = dot / len2;
+        let px = axis1.inner.x + t * dx;
+        let py = axis1.inner.y + t * dy;
+        Coordinate::new(2.0 * px - self.inner.x, 2.0 * py - self.inner.y)
+    }
+
+    pub fn transform2d(&self, xx: f64, yx: f64, xy: f64, yy: f64, x0: f64, y0: f64) -> Coordinate {
+        Coordinate::new(
+            xx * self.inner.x + xy * self.inner.y + x0,
+            yx * self.inner.x + yy * self.inner.y + y0,
+        )
+    }
 }
 
 impl Add for Coordinate {

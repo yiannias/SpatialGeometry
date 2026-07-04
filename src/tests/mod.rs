@@ -1,6 +1,7 @@
 use crate::{Coordinate, Area, Vector2, Bezier};
 
 pub mod math;
+pub mod coordinate_ext;
 
 #[test]
 fn coordinate_distance() {
