@@ -1,5 +1,7 @@
 use crate::{Coordinate, Area, Vector2, Bezier};
 
+pub mod math;
+
 #[test]
 fn coordinate_distance() {
     let a = Coordinate::new(0.0, 0.0);
