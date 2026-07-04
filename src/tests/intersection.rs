@@ -129,8 +129,18 @@ fn test_ray_circle_forward() {
     let dir = crate::Vector2::new(1.0, 0.0);
     let center = Coordinate::new(10.0, 0.0);
     let result = ray_circle(&origin, &dir, &center, 5.0);
-    assert_eq!(result.len(), 1);
+    assert_eq!(result.len(), 2);
     assert!(approx_eq(result[0].x(), 5.0, 1e-10));
+    assert!(approx_eq(result[1].x(), 15.0, 1e-10));
+}
+
+#[test]
+fn test_ray_circle_two_intersections() {
+    let origin = Coordinate::new(-10.0, 0.0);
+    let dir = crate::Vector2::new(1.0, 0.0);
+    let center = Coordinate::new(0.0, 0.0);
+    let result = ray_circle(&origin, &dir, &center, 5.0);
+    assert_eq!(result.len(), 2);
 }
 
 #[test]

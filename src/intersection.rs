@@ -129,14 +129,12 @@ pub fn ray_circle(
     let sqrt_disc = disc.sqrt();
     let t1 = (-b - sqrt_disc) / (2.0 * a);
     let t2 = (-b + sqrt_disc) / (2.0 * a);
-    let nearest = if t1 >= 0.0 && t2 >= 0.0 {
-        Some(t1.min(t2))
-    } else if t1 >= 0.0 {
-        Some(t1)
-    } else if t2 >= 0.0 {
-        Some(t2)
-    } else {
-        None
-    };
-    nearest.map(|t| vec![Coordinate::new(origin.x() + t * dx, origin.y() + t * dy)]).unwrap_or_default()
+    let mut results = Vec::new();
+    if t1 >= 0.0 {
+        results.push(Coordinate::new(origin.x() + t1 * dx, origin.y() + t1 * dy));
+    }
+    if t2 >= 0.0 {
+        results.push(Coordinate::new(origin.x() + t2 * dx, origin.y() + t2 * dy));
+    }
+    results
 }
