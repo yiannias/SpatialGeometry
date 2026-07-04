@@ -53,4 +53,41 @@ impl Vector2 {
     pub fn is_parallel_to(&self, other: &Self, tolerance: f64) -> bool {
         self.cross(other).abs() < tolerance
     }
+
+    pub fn squared(&self) -> f64 {
+        self.inner.length_squared()
+    }
+
+    pub fn perp(&self) -> Vector2 {
+        Vector2::new(-self.inner.y, self.inner.x)
+    }
+
+    pub fn project_onto(&self, other: &Vector2) -> Vector2 {
+        let dot = self.inner.dot(other.inner);
+        let len2 = other.inner.length_squared();
+        if len2 < 1e-15 {
+            return Vector2::new(0.0, 0.0);
+        }
+        let t = dot / len2;
+        Vector2::new(other.inner.x * t, other.inner.y * t)
+    }
+
+    pub fn reject_onto(&self, other: &Vector2) -> Vector2 {
+        let proj = self.project_onto(other);
+        Vector2::new(self.inner.x - proj.inner.x, self.inner.y - proj.inner.y)
+    }
+
+    pub fn angle_to(&self, other: &Vector2) -> f64 {
+        let dot = self.inner.dot(other.inner);
+        let len = self.inner.length() * other.inner.length();
+        if len < 1e-15 {
+            return 0.0;
+        }
+        (dot / len).clamp(-1.0, 1.0).acos()
+    }
+
+    pub fn is_perpendicular_to(&self, other: &Vector2, tol: f64) -> bool {
+        let dot = self.inner.dot(other.inner);
+        dot.abs() < tol * self.inner.length() * other.inner.length()
+    }
 }
