@@ -144,6 +144,27 @@ fn test_ray_circle_two_intersections() {
 }
 
 #[test]
+fn test_line_circle_degenerate_line() {
+    let a = Coordinate::new(0.0, 0.0);
+    let b = Coordinate::new(0.0, 0.0);
+    let center = Coordinate::new(0.0, 0.0);
+    let result = line_circle(&a, &b, &center, 5.0);
+    assert_eq!(result.len(), 1);
+    let pt = result[0];
+    assert!(approx_eq(pt.x(), 0.0, 1e-10));
+    assert!(approx_eq(pt.y(), 0.0, 1e-10));
+}
+
+#[test]
+fn test_line_circle_degenerate_line_outside() {
+    let a = Coordinate::new(10.0, 0.0);
+    let b = Coordinate::new(10.0, 0.0);
+    let center = Coordinate::new(0.0, 0.0);
+    let result = line_circle(&a, &b, &center, 5.0);
+    assert_eq!(result.len(), 0);
+}
+
+#[test]
 fn test_ray_circle_behind() {
     let origin = Coordinate::new(20.0, 0.0);
     let dir = crate::Vector2::new(1.0, 0.0);

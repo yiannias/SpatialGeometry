@@ -58,9 +58,16 @@ pub fn line_circle(
 ) -> Vec<Coordinate> {
     let dx = line_b.x() - line_a.x();
     let dy = line_b.y() - line_a.y();
+    let a = dx * dx + dy * dy;
+    if a < 1e-15 {
+        let d = line_a.distance_to(center);
+        if d <= radius + 1e-10 {
+            return vec![*line_a];
+        }
+        return Vec::new();
+    }
     let fx = line_a.x() - center.x();
     let fy = line_a.y() - center.y();
-    let a = dx * dx + dy * dy;
     let b = 2.0 * (fx * dx + fy * dy);
     let c = fx * fx + fy * fy - radius * radius;
     let disc = b * b - 4.0 * a * c;

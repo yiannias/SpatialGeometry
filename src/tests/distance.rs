@@ -104,6 +104,26 @@ fn test_point_to_circle_on() {
 }
 
 #[test]
+fn test_point_to_line_degenerate() {
+    let p = Coordinate::new(5.0, 5.0);
+    let a = Coordinate::new(0.0, 0.0);
+    let b = Coordinate::new(0.0, 0.0);
+    let d = point_to_line(&p, &a, &b);
+    let expected = p.distance_to(&a);
+    assert!(approx_eq(d, expected, 1e-10));
+}
+
+#[test]
+fn test_point_to_segment_degenerate() {
+    let p = Coordinate::new(5.0, 5.0);
+    let a = Coordinate::new(0.0, 0.0);
+    let b = Coordinate::new(0.0, 0.0);
+    let d = point_to_segment(&p, &a, &b);
+    let expected = p.distance_to(&a);
+    assert!(approx_eq(d, expected, 1e-10));
+}
+
+#[test]
 fn test_nearest_point_on_circle() {
     let p = Coordinate::new(10.0, 0.0);
     let c = Coordinate::new(0.0, 0.0);

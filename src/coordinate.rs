@@ -116,7 +116,7 @@ impl Coordinate {
         let dy = axis2.inner.y - axis1.inner.y;
         let len2 = dx * dx + dy * dy;
         if len2 < 1e-15 {
-            return axis2.translate(self.x() - axis1.x(), self.y() - axis1.y());
+            return *self;
         }
         let dot = (self.inner.x - axis1.inner.x) * dx + (self.inner.y - axis1.inner.y) * dy;
         let t = dot / len2;

@@ -2,11 +2,19 @@ use super::Coordinate;
 use crate::math::cross_product_2d;
 
 pub fn point_to_line(point: &Coordinate, line_a: &Coordinate, line_b: &Coordinate) -> f64 {
-    cross_product_2d(line_a, line_b, point).abs() / line_a.distance_to(line_b)
+    let dist = line_a.distance_to(line_b);
+    if dist < 1e-15 {
+        return point.distance_to(line_a);
+    }
+    cross_product_2d(line_a, line_b, point).abs() / dist
 }
 
 pub fn signed_distance_to_line(point: &Coordinate, line_a: &Coordinate, line_b: &Coordinate) -> f64 {
-    cross_product_2d(line_a, line_b, point) / line_a.distance_to(line_b)
+    let dist = line_a.distance_to(line_b);
+    if dist < 1e-15 {
+        return 0.0;
+    }
+    cross_product_2d(line_a, line_b, point) / dist
 }
 
 pub fn point_to_segment(point: &Coordinate, seg_a: &Coordinate, seg_b: &Coordinate) -> f64 {
