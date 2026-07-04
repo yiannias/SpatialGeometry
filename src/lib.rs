@@ -9,6 +9,9 @@ pub mod area;
 pub mod bezier;
 pub mod math;
 pub mod distance;
+pub mod intersection;
+
+pub use intersection::*;
 
 pub use coordinate::Coordinate;
 pub use vector::Vector2;
