@@ -1,4 +1,5 @@
 use super::Coordinate;
+use crate::area::Area;
 use crate::math::{approx_zero, cross_product_2d};
 
 pub fn line_line(
@@ -109,6 +110,43 @@ pub fn circle_circle(
         Coordinate::new(px + h * dy / d, py - h * dx / d),
         Coordinate::new(px - h * dy / d, py + h * dx / d),
     ]
+}
+
+/// Liang-Barsky segment-vs-AABB clip test: true if any part of segment
+/// `[a, b]` lies within `area` (either endpoint inside, or the segment
+/// crosses through it) -- used for "crossing" window selection, where an
+/// entity counts as hit if its geometry merely touches the selection box
+/// rather than being fully enclosed by it.
+pub fn segment_intersects_area(a: &Coordinate, b: &Coordinate, area: &Area) -> bool {
+    let (dx, dy) = (b.x() - a.x(), b.y() - a.y());
+    let (mut t0, mut t1) = (0.0_f64, 1.0_f64);
+    let p = [-dx, dx, -dy, dy];
+    let q = [a.x() - area.min.x(), area.max.x() - a.x(), a.y() - area.min.y(), area.max.y() - a.y()];
+    for i in 0..4 {
+        if approx_zero(p[i], 1e-12) {
+            if q[i] < 0.0 {
+                return false; // parallel and outside this boundary
+            }
+        } else {
+            let r = q[i] / p[i];
+            if p[i] < 0.0 {
+                if r > t1 {
+                    return false;
+                }
+                if r > t0 {
+                    t0 = r;
+                }
+            } else {
+                if r < t0 {
+                    return false;
+                }
+                if r < t1 {
+                    t1 = r;
+                }
+            }
+        }
+    }
+    t0 <= t1
 }
 
 pub fn ray_circle(
