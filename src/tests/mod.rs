@@ -7,6 +7,8 @@ pub mod distance;
 pub mod intersection;
 pub mod polygon;
 pub mod transform;
+pub mod fillet;
+pub mod trim;
 
 #[test]
 fn coordinate_distance() {
