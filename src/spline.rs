@@ -1,0 +1,230 @@
+//! B-spline evaluation.
+//!
+//! `Spline2D` has carried `degree`, `control_points`, `knot_points` and
+//! `closed` since the entity was first added, but nothing ever evaluated
+//! them: every render path drew the raw control polygon, so a spline was
+//! indistinguishable from a polyline on screen and `closed` did nothing at
+//! all (Chris, 2026-08-02: "hard corners, no curved or control lines").
+//! This is what turns those fields into a curve.
+//!
+//! De Boor's algorithm, which is the standard way to evaluate a B-spline and
+//! is numerically stabler than summing basis functions directly. DXF/DWG
+//! splines are B-splines too, so this is also the right basis for import
+//! fidelity rather than a display-only approximation.
+
+use crate::coordinate::Coordinate;
+
+/// Sample points per knot span. 16 is smooth well past the zoom levels a
+/// drafting view uses; the cost is linear in span count, and a spline has
+/// few spans.
+pub const SAMPLES_PER_SPAN: usize = 16;
+
+/// Evaluates a B-spline into a polyline through `SAMPLES_PER_SPAN` points per
+/// span, ready to draw as straight segments.
+///
+/// Returns the control points unchanged when there is nothing to evaluate --
+/// fewer than 2 points, or an effective degree of 1 (a degree-1 B-spline
+/// *is* its control polygon). Callers can therefore always draw the result
+/// as a chain without special-casing degenerate splines.
+///
+/// `knots` is honoured when it is the right length for a clamped
+/// (non-periodic) spline; otherwise a uniform vector is generated. Splines
+/// drawn in the app carry no knots at all, and a DXF import can carry a
+/// vector that disagrees with its own control-point count, so falling back
+/// rather than trusting the field is the safe default.
+///
+/// `closed` wraps the curve: the control polygon is extended by its own
+/// first `degree` points and evaluated periodically, so the seam is as
+/// smooth as every other joint rather than a corner.
+pub fn sample_bspline(
+    control_points: &[Coordinate],
+    degree: u16,
+    knots: &[f64],
+    closed: bool,
+) -> Vec<Coordinate> {
+    if control_points.len() < 2 {
+        return control_points.to_vec();
+    }
+
+    // A closed curve needs `degree` wrapped points to come back round; an
+    // open one is evaluated as-is.
+    let pts: Vec<Coordinate> = if closed {
+        let mut v = control_points.to_vec();
+        let wrap = (degree as usize).min(control_points.len());
+        v.extend(control_points.iter().take(wrap).copied());
+        v
+    } else {
+        control_points.to_vec()
+    };
+
+    // Degree can't exceed one less than the control-point count, or there
+    // are no spans to evaluate. A degree-3 spline with 2 points is a line.
+    let p = (degree as usize).clamp(1, pts.len() - 1);
+    if p < 2 {
+        // Degree 1 interpolates its control points exactly: the polygon is
+        // the curve. Closing still needs the seam segment.
+        return pts;
+    }
+
+    let knots = resolve_knots(&pts, p, knots, closed);
+
+    // The curve is only defined over [knots[p], knots[n]] -- outside that
+    // range the basis functions don't sum to 1.
+    let n = pts.len();
+    let (t_start, t_end) = (knots[p], knots[n]);
+    let spans = n - p;
+    let steps = spans * SAMPLES_PER_SPAN;
+
+    let mut out = Vec::with_capacity(steps + 1);
+    for i in 0..=steps {
+        let t = t_start + (t_end - t_start) * (i as f64 / steps as f64);
+        out.push(de_boor(&pts, p, &knots, t.min(t_end)));
+    }
+    out
+}
+
+/// The knot vector to evaluate against: the stored one when it is usable,
+/// otherwise a generated uniform vector.
+///
+/// Clamped (open) splines repeat the end knots `p + 1` times so the curve
+/// starts and ends *on* its first and last control points, which is what
+/// makes a drawn spline touch the points the user clicked. A closed spline
+/// is uniform throughout instead -- clamping would defeat the wrap.
+fn resolve_knots(pts: &[Coordinate], p: usize, stored: &[f64], closed: bool) -> Vec<f64> {
+    let n = pts.len();
+    let required = n + p + 1;
+    if !closed && stored.len() == required && stored.windows(2).all(|w| w[0] <= w[1]) {
+        return stored.to_vec();
+    }
+    if closed {
+        // Uniform: 0, 1, 2, ... -- every span the same width.
+        (0..required).map(|i| i as f64).collect()
+    } else {
+        let interior = n - p; // number of distinct spans
+        let mut k = Vec::with_capacity(required);
+        k.extend(std::iter::repeat_n(0.0, p + 1));
+        for i in 1..interior {
+            k.push(i as f64);
+        }
+        k.extend(std::iter::repeat_n(interior as f64, p + 1));
+        k
+    }
+}
+
+/// One point on the curve, by de Boor's algorithm.
+fn de_boor(pts: &[Coordinate], p: usize, knots: &[f64], t: f64) -> Coordinate {
+    let n = pts.len();
+    // The span `k` such that knots[k] <= t < knots[k+1], clamped into the
+    // valid evaluation range.
+    let mut k = p;
+    while k < n - 1 && t >= knots[k + 1] {
+        k += 1;
+    }
+
+    // Working set: the p+1 control points that influence this span.
+    let mut d: Vec<Coordinate> = (0..=p).map(|j| pts[k + j - p]).collect();
+    for r in 1..=p {
+        for j in (r..=p).rev() {
+            let i = j + k - p;
+            let denom = knots[i + p + 1 - r] - knots[i];
+            let alpha = if denom.abs() < f64::EPSILON { 0.0 } else { (t - knots[i]) / denom };
+            d[j] = Coordinate::new(
+                (1.0 - alpha) * d[j - 1].x() + alpha * d[j].x(),
+                (1.0 - alpha) * d[j - 1].y() + alpha * d[j].y(),
+            );
+        }
+    }
+    d[p]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn c(x: f64, y: f64) -> Coordinate {
+        Coordinate::new(x, y)
+    }
+
+    #[test]
+    fn too_few_points_pass_straight_through() {
+        assert_eq!(sample_bspline(&[], 3, &[], false).len(), 0);
+        assert_eq!(sample_bspline(&[c(0.0, 0.0)], 3, &[], false).len(), 1);
+    }
+
+    /// Two control points can only ever be a straight line, whatever degree
+    /// is asked for -- the clamp has to hold or de Boor indexes out of range.
+    #[test]
+    fn two_points_are_a_line_at_any_degree() {
+        for degree in [1u16, 2, 3, 5] {
+            let out = sample_bspline(&[c(0.0, 0.0), c(10.0, 0.0)], degree, &[], false);
+            assert_eq!(out.len(), 2, "degree {degree}");
+        }
+    }
+
+    /// A clamped spline must start and end exactly on its outer control
+    /// points -- that's what makes the drawn curve meet the clicked points.
+    #[test]
+    fn a_clamped_spline_touches_its_first_and_last_control_point() {
+        let cps = vec![c(0.0, 0.0), c(10.0, 20.0), c(20.0, -10.0), c(30.0, 5.0)];
+        let out = sample_bspline(&cps, 3, &[], false);
+        let first = out.first().unwrap();
+        let last = out.last().unwrap();
+        assert!((first.x() - 0.0).abs() < 1e-9 && (first.y() - 0.0).abs() < 1e-9, "{first:?}");
+        assert!((last.x() - 30.0).abs() < 1e-9 && (last.y() - 5.0).abs() < 1e-9, "{last:?}");
+    }
+
+    /// The whole point of the change: the curve must not be the control
+    /// polygon. With a real degree-3 basis the interior samples bow away
+    /// from the straight chords.
+    #[test]
+    fn the_curve_departs_from_the_control_polygon() {
+        let cps = vec![c(0.0, 0.0), c(10.0, 20.0), c(20.0, -10.0), c(30.0, 5.0)];
+        let out = sample_bspline(&cps, 3, &[], false);
+        assert!(out.len() > cps.len() * 4, "should be densely sampled, got {}", out.len());
+        // No interior sample should land on the middle control points --
+        // a cubic B-spline approximates them, it doesn't interpolate them.
+        let hits_a_control_point = out
+            .iter()
+            .any(|s| (s.x() - 10.0).abs() < 1e-6 && (s.y() - 20.0).abs() < 1e-6);
+        assert!(!hits_a_control_point, "cubic B-spline should not pass through P1");
+    }
+
+    /// Sampling has to stay inside the control points' bounding box --
+    /// the convex-hull property. A blown index or bad knot vector shows up
+    /// here as a wild coordinate.
+    #[test]
+    fn samples_stay_within_the_control_hull() {
+        let cps = vec![c(0.0, 0.0), c(10.0, 20.0), c(20.0, -10.0), c(30.0, 5.0), c(40.0, 12.0)];
+        for closed in [false, true] {
+            for degree in [2u16, 3, 4] {
+                for s in sample_bspline(&cps, degree, &[], closed) {
+                    assert!(s.x() >= -1e-9 && s.x() <= 40.0 + 1e-9, "x {} closed={closed} deg={degree}", s.x());
+                    assert!(s.y() >= -10.0 - 1e-9 && s.y() <= 20.0 + 1e-9, "y {} closed={closed} deg={degree}", s.y());
+                }
+            }
+        }
+    }
+
+    /// A closed spline comes back to where it started, and does it smoothly
+    /// (the seam is an ordinary joint, not a corner).
+    #[test]
+    fn a_closed_spline_returns_to_its_start() {
+        let cps = vec![c(0.0, 0.0), c(20.0, 0.0), c(20.0, 20.0), c(0.0, 20.0)];
+        let out = sample_bspline(&cps, 3, &[], true);
+        let first = out.first().unwrap();
+        let last = out.last().unwrap();
+        let gap = ((last.x() - first.x()).powi(2) + (last.y() - first.y()).powi(2)).sqrt();
+        assert!(gap < 1e-6, "closed curve should meet itself, gap was {gap}");
+    }
+
+    /// A knot vector of the wrong length must be ignored rather than
+    /// panicking -- DXF imports can and do carry inconsistent ones.
+    #[test]
+    fn a_bad_stored_knot_vector_falls_back_to_uniform() {
+        let cps = vec![c(0.0, 0.0), c(10.0, 20.0), c(20.0, -10.0), c(30.0, 5.0)];
+        let out = sample_bspline(&cps, 3, &[0.0, 1.0, 2.0], false);
+        assert!(out.len() > 4);
+        let first = out.first().unwrap();
+        assert!((first.x()).abs() < 1e-9 && (first.y()).abs() < 1e-9);
+    }
+}

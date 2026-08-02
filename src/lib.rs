@@ -14,6 +14,7 @@ pub mod polygon;
 pub mod transform;
 pub mod fillet;
 pub mod trim;
+pub mod spline;
 
 pub use intersection::*;
 
@@ -26,6 +27,7 @@ pub use math::*;
 pub use polygon::*;
 pub use transform::Transform2D;
 pub use fillet::{FilletResult, ChamferResult, fillet_lines, chamfer_lines};
+pub use spline::{sample_bspline, SAMPLES_PER_SPAN};
 pub use trim::{Boundary, angle_in_arc_range, line_boundary_intersections, arc_boundary_intersections, trim_line, extend_line, trim_arc, extend_arc};
 
 #[cfg(test)]
