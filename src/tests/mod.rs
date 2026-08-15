@@ -1,14 +1,14 @@
-use crate::{Coordinate, Area, Vector2, Bezier};
+use crate::{Area, Bezier, Coordinate, Vector2};
 
-pub mod math;
 pub mod coordinate_ext;
-pub mod vector_ext;
 pub mod distance;
+pub mod fillet;
 pub mod intersection;
+pub mod math;
 pub mod polygon;
 pub mod transform;
-pub mod fillet;
 pub mod trim;
+pub mod vector_ext;
 
 #[test]
 fn coordinate_distance() {

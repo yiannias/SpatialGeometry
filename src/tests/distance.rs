@@ -132,7 +132,6 @@ fn test_nearest_point_on_circle() {
     assert!(approx_eq(np.y(), 0.0, 1e-10));
 }
 
-
 #[test]
 fn test_signed_distance_to_line_degenerate() {
     let p = Coordinate::new(5.0, 5.0);

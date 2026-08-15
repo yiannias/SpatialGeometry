@@ -176,20 +176,32 @@ fn test_ray_circle_behind() {
 #[test]
 fn test_segment_intersects_area_fully_inside() {
     let area = crate::Area::new(Coordinate::new(0.0, 0.0), Coordinate::new(10.0, 10.0));
-    assert!(segment_intersects_area(&Coordinate::new(2.0, 2.0), &Coordinate::new(8.0, 8.0), &area));
+    assert!(segment_intersects_area(
+        &Coordinate::new(2.0, 2.0),
+        &Coordinate::new(8.0, 8.0),
+        &area
+    ));
 }
 
 #[test]
 fn test_segment_intersects_area_crossing_through() {
     let area = crate::Area::new(Coordinate::new(0.0, 0.0), Coordinate::new(10.0, 10.0));
     // Both endpoints outside, but the segment passes straight through.
-    assert!(segment_intersects_area(&Coordinate::new(-5.0, 5.0), &Coordinate::new(15.0, 5.0), &area));
+    assert!(segment_intersects_area(
+        &Coordinate::new(-5.0, 5.0),
+        &Coordinate::new(15.0, 5.0),
+        &area
+    ));
 }
 
 #[test]
 fn test_segment_intersects_area_fully_outside() {
     let area = crate::Area::new(Coordinate::new(0.0, 0.0), Coordinate::new(10.0, 10.0));
-    assert!(!segment_intersects_area(&Coordinate::new(20.0, 20.0), &Coordinate::new(30.0, 30.0), &area));
+    assert!(!segment_intersects_area(
+        &Coordinate::new(20.0, 20.0),
+        &Coordinate::new(30.0, 30.0),
+        &area
+    ));
 }
 
 #[test]
@@ -198,5 +210,9 @@ fn test_segment_intersects_area_bbox_overlaps_but_segment_misses() {
     // segment itself passes outside it (this is exactly the case a naive
     // bbox-vs-bbox test would get wrong).
     let area = crate::Area::new(Coordinate::new(4.0, 4.0), Coordinate::new(6.0, 6.0));
-    assert!(!segment_intersects_area(&Coordinate::new(0.0, 10.0), &Coordinate::new(3.0, 7.0), &area));
+    assert!(!segment_intersects_area(
+        &Coordinate::new(0.0, 10.0),
+        &Coordinate::new(3.0, 7.0),
+        &area
+    ));
 }

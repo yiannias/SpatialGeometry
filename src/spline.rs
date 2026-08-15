@@ -127,7 +127,11 @@ fn de_boor(pts: &[Coordinate], p: usize, knots: &[f64], t: f64) -> Coordinate {
         for j in (r..=p).rev() {
             let i = j + k - p;
             let denom = knots[i + p + 1 - r] - knots[i];
-            let alpha = if denom.abs() < f64::EPSILON { 0.0 } else { (t - knots[i]) / denom };
+            let alpha = if denom.abs() < f64::EPSILON {
+                0.0
+            } else {
+                (t - knots[i]) / denom
+            };
             d[j] = Coordinate::new(
                 (1.0 - alpha) * d[j - 1].x() + alpha * d[j].x(),
                 (1.0 - alpha) * d[j - 1].y() + alpha * d[j].y(),
@@ -169,8 +173,14 @@ mod tests {
         let out = sample_bspline(&cps, 3, &[], false);
         let first = out.first().unwrap();
         let last = out.last().unwrap();
-        assert!((first.x() - 0.0).abs() < 1e-9 && (first.y() - 0.0).abs() < 1e-9, "{first:?}");
-        assert!((last.x() - 30.0).abs() < 1e-9 && (last.y() - 5.0).abs() < 1e-9, "{last:?}");
+        assert!(
+            (first.x() - 0.0).abs() < 1e-9 && (first.y() - 0.0).abs() < 1e-9,
+            "{first:?}"
+        );
+        assert!(
+            (last.x() - 30.0).abs() < 1e-9 && (last.y() - 5.0).abs() < 1e-9,
+            "{last:?}"
+        );
     }
 
     /// The whole point of the change: the curve must not be the control
@@ -180,13 +190,20 @@ mod tests {
     fn the_curve_departs_from_the_control_polygon() {
         let cps = vec![c(0.0, 0.0), c(10.0, 20.0), c(20.0, -10.0), c(30.0, 5.0)];
         let out = sample_bspline(&cps, 3, &[], false);
-        assert!(out.len() > cps.len() * 4, "should be densely sampled, got {}", out.len());
+        assert!(
+            out.len() > cps.len() * 4,
+            "should be densely sampled, got {}",
+            out.len()
+        );
         // No interior sample should land on the middle control points --
         // a cubic B-spline approximates them, it doesn't interpolate them.
         let hits_a_control_point = out
             .iter()
             .any(|s| (s.x() - 10.0).abs() < 1e-6 && (s.y() - 20.0).abs() < 1e-6);
-        assert!(!hits_a_control_point, "cubic B-spline should not pass through P1");
+        assert!(
+            !hits_a_control_point,
+            "cubic B-spline should not pass through P1"
+        );
     }
 
     /// Sampling has to stay inside the control points' bounding box --
@@ -194,12 +211,26 @@ mod tests {
     /// here as a wild coordinate.
     #[test]
     fn samples_stay_within_the_control_hull() {
-        let cps = vec![c(0.0, 0.0), c(10.0, 20.0), c(20.0, -10.0), c(30.0, 5.0), c(40.0, 12.0)];
+        let cps = vec![
+            c(0.0, 0.0),
+            c(10.0, 20.0),
+            c(20.0, -10.0),
+            c(30.0, 5.0),
+            c(40.0, 12.0),
+        ];
         for closed in [false, true] {
             for degree in [2u16, 3, 4] {
                 for s in sample_bspline(&cps, degree, &[], closed) {
-                    assert!(s.x() >= -1e-9 && s.x() <= 40.0 + 1e-9, "x {} closed={closed} deg={degree}", s.x());
-                    assert!(s.y() >= -10.0 - 1e-9 && s.y() <= 20.0 + 1e-9, "y {} closed={closed} deg={degree}", s.y());
+                    assert!(
+                        s.x() >= -1e-9 && s.x() <= 40.0 + 1e-9,
+                        "x {} closed={closed} deg={degree}",
+                        s.x()
+                    );
+                    assert!(
+                        s.y() >= -10.0 - 1e-9 && s.y() <= 20.0 + 1e-9,
+                        "y {} closed={closed} deg={degree}",
+                        s.y()
+                    );
                 }
             }
         }

@@ -51,7 +51,10 @@ pub fn centroid(vertices: &[Coordinate]) -> Coordinate {
     }
     let a = signed_area(vertices);
     if approx_zero(a, 1e-10) {
-        return vertices.iter().fold(Coordinate::new(0.0, 0.0), |acc, p| acc + *p) / n as f64;
+        return vertices
+            .iter()
+            .fold(Coordinate::new(0.0, 0.0), |acc, p| acc + *p)
+            / n as f64;
     }
     let mut cx = 0.0;
     let mut cy = 0.0;

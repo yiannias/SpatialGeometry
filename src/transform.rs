@@ -1,5 +1,5 @@
-use glam::DAffine2;
 use super::{Coordinate, Vector2};
+use glam::DAffine2;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Transform2D {
@@ -8,19 +8,27 @@ pub struct Transform2D {
 
 impl Transform2D {
     pub fn identity() -> Self {
-        Transform2D { inner: DAffine2::IDENTITY }
+        Transform2D {
+            inner: DAffine2::IDENTITY,
+        }
     }
 
     pub fn translate(dx: f64, dy: f64) -> Self {
-        Transform2D { inner: DAffine2::from_translation(glam::DVec2::new(dx, dy)) }
+        Transform2D {
+            inner: DAffine2::from_translation(glam::DVec2::new(dx, dy)),
+        }
     }
 
     pub fn rotate(angle: f64) -> Self {
-        Transform2D { inner: DAffine2::from_angle(angle) }
+        Transform2D {
+            inner: DAffine2::from_angle(angle),
+        }
     }
 
     pub fn scale(sx: f64, sy: f64) -> Self {
-        Transform2D { inner: DAffine2::from_scale(glam::DVec2::new(sx, sy)) }
+        Transform2D {
+            inner: DAffine2::from_scale(glam::DVec2::new(sx, sy)),
+        }
     }
 
     pub fn uniform_scale(s: f64) -> Self {
@@ -52,22 +60,30 @@ impl Transform2D {
     }
 
     pub fn then(&self, other: &Transform2D) -> Transform2D {
-        Transform2D { inner: self.inner * other.inner }
+        Transform2D {
+            inner: self.inner * other.inner,
+        }
     }
 
     pub fn transform_point(&self, point: &Coordinate) -> Coordinate {
-        Coordinate { inner: self.inner.transform_point2(point.inner) }
+        Coordinate {
+            inner: self.inner.transform_point2(point.inner),
+        }
     }
 
     pub fn transform_vector(&self, vector: &Vector2) -> Vector2 {
-        Vector2 { inner: self.inner.transform_vector2(vector.inner) }
+        Vector2 {
+            inner: self.inner.transform_vector2(vector.inner),
+        }
     }
 
     pub fn inverse(&self) -> Option<Transform2D> {
         if self.inner.matrix2.determinant().abs() < 1e-15 {
             return None;
         }
-        Some(Transform2D { inner: self.inner.inverse() })
+        Some(Transform2D {
+            inner: self.inner.inverse(),
+        })
     }
 
     pub fn decompose(&self) -> (Coordinate, f64, (f64, f64)) {

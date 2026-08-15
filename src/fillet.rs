@@ -2,8 +2,8 @@
 //! commands (`sdb_cmd::commands::modify_advanced`), v1 restricted to
 //! `Line2D`-`Line2D` corners. No ECS dependency -- see `tests/fillet.rs`.
 
-use crate::intersection;
 use crate::Coordinate;
+use crate::intersection;
 
 #[derive(Debug, Clone, Copy)]
 pub struct FilletResult {
@@ -36,8 +36,16 @@ fn corner_and_dirs(
     pick_b: Coordinate,
 ) -> Option<(Coordinate, Coordinate, Coordinate)> {
     let corner = intersection::line_line(&a1, &a2, &b1, &b2)?;
-    let end_a = if pick_a.distance_to(&a1) <= pick_a.distance_to(&a2) { a1 } else { a2 };
-    let end_b = if pick_b.distance_to(&b1) <= pick_b.distance_to(&b2) { b1 } else { b2 };
+    let end_a = if pick_a.distance_to(&a1) <= pick_a.distance_to(&a2) {
+        a1
+    } else {
+        a2
+    };
+    let end_b = if pick_b.distance_to(&b1) <= pick_b.distance_to(&b2) {
+        b1
+    } else {
+        b2
+    };
     let dir_a = end_a - corner;
     let dir_b = end_b - corner;
     let len_a = (dir_a.x() * dir_a.x() + dir_a.y() * dir_a.y()).sqrt();
@@ -99,7 +107,8 @@ pub fn fillet_lines(
     let trim_b = corner + dir_b * tangent_len;
 
     let bisector_raw = dir_a + dir_b;
-    let bis_len = (bisector_raw.x() * bisector_raw.x() + bisector_raw.y() * bisector_raw.y()).sqrt();
+    let bis_len =
+        (bisector_raw.x() * bisector_raw.x() + bisector_raw.y() * bisector_raw.y()).sqrt();
     if bis_len < 1e-12 {
         return None;
     }
@@ -129,7 +138,15 @@ pub fn fillet_lines(
     let cross = va.x() * vb.y() - va.y() * vb.x();
     let is_ccw = cross > 0.0;
 
-    Some(FilletResult { trim_a, trim_b, arc_center, arc_radius: radius, start_angle, end_angle, is_ccw })
+    Some(FilletResult {
+        trim_a,
+        trim_b,
+        arc_center,
+        arc_radius: radius,
+        start_angle,
+        end_angle,
+        is_ccw,
+    })
 }
 
 /// Chamfers two lines with two independent trim distances (`dist_a` along

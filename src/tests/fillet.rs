@@ -1,6 +1,6 @@
-use crate::fillet::{fillet_lines, chamfer_lines};
-use crate::math::approx_eq;
 use crate::Coordinate;
+use crate::fillet::{chamfer_lines, fillet_lines};
+use crate::math::approx_eq;
 
 #[test]
 fn perpendicular_fillet_has_correct_tangent_points_and_radius() {
@@ -24,8 +24,16 @@ fn perpendicular_fillet_has_correct_tangent_points_and_radius() {
     assert!(approx_eq(result.arc_center.x(), 2.0, 1e-9));
     assert!(approx_eq(result.arc_center.y(), 2.0, 1e-9));
     // Tangent points must lie exactly `radius` from the arc center.
-    assert!(approx_eq(result.arc_center.distance_to(&result.trim_a), 2.0, 1e-9));
-    assert!(approx_eq(result.arc_center.distance_to(&result.trim_b), 2.0, 1e-9));
+    assert!(approx_eq(
+        result.arc_center.distance_to(&result.trim_a),
+        2.0,
+        1e-9
+    ));
+    assert!(approx_eq(
+        result.arc_center.distance_to(&result.trim_b),
+        2.0,
+        1e-9
+    ));
 }
 
 #[test]
@@ -40,8 +48,16 @@ fn acute_angle_fillet_tangent_points_at_correct_radius() {
     let pick_b = Coordinate::new(8.0 * angle_b.cos(), 8.0 * angle_b.sin());
 
     let result = fillet_lines(a1, a2, pick_a, b1, b2, pick_b, 1.0).expect("fillet should succeed");
-    assert!(approx_eq(result.arc_center.distance_to(&result.trim_a), 1.0, 1e-9));
-    assert!(approx_eq(result.arc_center.distance_to(&result.trim_b), 1.0, 1e-9));
+    assert!(approx_eq(
+        result.arc_center.distance_to(&result.trim_a),
+        1.0,
+        1e-9
+    ));
+    assert!(approx_eq(
+        result.arc_center.distance_to(&result.trim_b),
+        1.0,
+        1e-9
+    ));
     // Tangent points must lie on their respective source lines (y == 0 for a).
     assert!(approx_eq(result.trim_a.y(), 0.0, 1e-9));
 }
@@ -58,8 +74,16 @@ fn obtuse_angle_fillet_tangent_points_at_correct_radius() {
     let pick_b = Coordinate::new(8.0 * angle_b.cos(), 8.0 * angle_b.sin());
 
     let result = fillet_lines(a1, a2, pick_a, b1, b2, pick_b, 1.0).expect("fillet should succeed");
-    assert!(approx_eq(result.arc_center.distance_to(&result.trim_a), 1.0, 1e-9));
-    assert!(approx_eq(result.arc_center.distance_to(&result.trim_b), 1.0, 1e-9));
+    assert!(approx_eq(
+        result.arc_center.distance_to(&result.trim_a),
+        1.0,
+        1e-9
+    ));
+    assert!(approx_eq(
+        result.arc_center.distance_to(&result.trim_b),
+        1.0,
+        1e-9
+    ));
 }
 
 #[test]
@@ -71,7 +95,8 @@ fn zero_radius_fillet_trims_and_joins_at_corner() {
     let b2 = Coordinate::new(0.0, 10.0);
     let pick_b = Coordinate::new(0.0, 8.0);
 
-    let result = fillet_lines(a1, a2, pick_a, b1, b2, pick_b, 0.0).expect("zero-radius fillet should succeed");
+    let result = fillet_lines(a1, a2, pick_a, b1, b2, pick_b, 0.0)
+        .expect("zero-radius fillet should succeed");
     assert!(approx_eq(result.trim_a.x(), 0.0, 1e-9));
     assert!(approx_eq(result.trim_a.y(), 0.0, 1e-9));
     assert_eq!(result.trim_a.x(), result.trim_b.x());
@@ -100,7 +125,8 @@ fn chamfer_equal_distances() {
     let b2 = Coordinate::new(0.0, 10.0);
     let pick_b = Coordinate::new(0.0, 8.0);
 
-    let result = chamfer_lines(a1, a2, pick_a, b1, b2, pick_b, 2.0, 2.0).expect("chamfer should succeed");
+    let result =
+        chamfer_lines(a1, a2, pick_a, b1, b2, pick_b, 2.0, 2.0).expect("chamfer should succeed");
     assert!(approx_eq(result.trim_a.x(), 2.0, 1e-9));
     assert!(approx_eq(result.trim_a.y(), 0.0, 1e-9));
     assert!(approx_eq(result.trim_b.x(), 0.0, 1e-9));
@@ -116,7 +142,8 @@ fn chamfer_unequal_distances() {
     let b2 = Coordinate::new(0.0, 10.0);
     let pick_b = Coordinate::new(0.0, 8.0);
 
-    let result = chamfer_lines(a1, a2, pick_a, b1, b2, pick_b, 3.0, 1.0).expect("chamfer should succeed");
+    let result =
+        chamfer_lines(a1, a2, pick_a, b1, b2, pick_b, 3.0, 1.0).expect("chamfer should succeed");
     assert!(approx_eq(result.trim_a.x(), 3.0, 1e-9));
     assert!(approx_eq(result.trim_a.y(), 0.0, 1e-9));
     assert!(approx_eq(result.trim_b.x(), 0.0, 1e-9));

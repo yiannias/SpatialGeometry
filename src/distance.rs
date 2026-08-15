@@ -9,7 +9,11 @@ pub fn point_to_line(point: &Coordinate, line_a: &Coordinate, line_b: &Coordinat
     cross_product_2d(line_a, line_b, point).abs() / dist
 }
 
-pub fn signed_distance_to_line(point: &Coordinate, line_a: &Coordinate, line_b: &Coordinate) -> f64 {
+pub fn signed_distance_to_line(
+    point: &Coordinate,
+    line_a: &Coordinate,
+    line_b: &Coordinate,
+) -> f64 {
     let dist = line_a.distance_to(line_b);
     if dist < 1e-15 {
         return 0.0;
@@ -31,7 +35,11 @@ pub fn point_to_segment(point: &Coordinate, seg_a: &Coordinate, seg_b: &Coordina
     point.distance_to(&Coordinate::new(proj_x, proj_y))
 }
 
-pub fn closest_point_on_segment(point: &Coordinate, seg_a: &Coordinate, seg_b: &Coordinate) -> Coordinate {
+pub fn closest_point_on_segment(
+    point: &Coordinate,
+    seg_a: &Coordinate,
+    seg_b: &Coordinate,
+) -> Coordinate {
     let dx = seg_b.x() - seg_a.x();
     let dy = seg_b.y() - seg_a.y();
     let len2 = dx * dx + dy * dy;
@@ -54,5 +62,8 @@ pub fn nearest_point_on_circle(point: &Coordinate, center: &Coordinate, radius: 
     if dist < 1e-15 {
         return Coordinate::new(center.x() + radius, center.y());
     }
-    Coordinate::new(center.x() + dx / dist * radius, center.y() + dy / dist * radius)
+    Coordinate::new(
+        center.x() + dx / dist * radius,
+        center.y() + dy / dist * radius,
+    )
 }

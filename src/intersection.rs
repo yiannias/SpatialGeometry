@@ -3,8 +3,10 @@ use crate::area::Area;
 use crate::math::{approx_zero, cross_product_2d};
 
 pub fn line_line(
-    p1: &Coordinate, p2: &Coordinate,
-    p3: &Coordinate, p4: &Coordinate,
+    p1: &Coordinate,
+    p2: &Coordinate,
+    p3: &Coordinate,
+    p4: &Coordinate,
 ) -> Option<Coordinate> {
     let d1x = p2.x() - p1.x();
     let d1y = p2.y() - p1.y();
@@ -19,8 +21,10 @@ pub fn line_line(
 }
 
 pub fn segment_segment(
-    p1: &Coordinate, p2: &Coordinate,
-    p3: &Coordinate, p4: &Coordinate,
+    p1: &Coordinate,
+    p2: &Coordinate,
+    p3: &Coordinate,
+    p4: &Coordinate,
 ) -> Option<Coordinate> {
     let d1x = p2.x() - p1.x();
     let d1y = p2.y() - p1.y();
@@ -54,8 +58,10 @@ pub fn segment_segment(
 }
 
 pub fn line_circle(
-    line_a: &Coordinate, line_b: &Coordinate,
-    center: &Coordinate, radius: f64,
+    line_a: &Coordinate,
+    line_b: &Coordinate,
+    center: &Coordinate,
+    radius: f64,
 ) -> Vec<Coordinate> {
     let dx = line_b.x() - line_a.x();
     let dy = line_b.y() - line_a.y();
@@ -88,10 +94,7 @@ pub fn line_circle(
     ]
 }
 
-pub fn circle_circle(
-    c1: &Coordinate, r1: f64,
-    c2: &Coordinate, r2: f64,
-) -> Vec<Coordinate> {
+pub fn circle_circle(c1: &Coordinate, r1: f64, c2: &Coordinate, r2: f64) -> Vec<Coordinate> {
     let dx = c2.x() - c1.x();
     let dy = c2.y() - c1.y();
     let d = (dx * dx + dy * dy).sqrt();
@@ -121,7 +124,12 @@ pub fn segment_intersects_area(a: &Coordinate, b: &Coordinate, area: &Area) -> b
     let (dx, dy) = (b.x() - a.x(), b.y() - a.y());
     let (mut t0, mut t1) = (0.0_f64, 1.0_f64);
     let p = [-dx, dx, -dy, dy];
-    let q = [a.x() - area.min.x(), area.max.x() - a.x(), a.y() - area.min.y(), area.max.y() - a.y()];
+    let q = [
+        a.x() - area.min.x(),
+        area.max.x() - a.x(),
+        a.y() - area.min.y(),
+        area.max.y() - a.y(),
+    ];
     for i in 0..4 {
         if approx_zero(p[i], 1e-12) {
             if q[i] < 0.0 {
@@ -150,8 +158,10 @@ pub fn segment_intersects_area(a: &Coordinate, b: &Coordinate, area: &Area) -> b
 }
 
 pub fn ray_circle(
-    origin: &Coordinate, direction: &crate::Vector2,
-    center: &Coordinate, radius: f64,
+    origin: &Coordinate,
+    direction: &crate::Vector2,
+    center: &Coordinate,
+    radius: f64,
 ) -> Vec<Coordinate> {
     let fx = origin.x() - center.x();
     let fy = origin.y() - center.y();

@@ -1,7 +1,7 @@
 use crate::Coordinate;
 use crate::Vector2;
-use crate::transform::Transform2D;
 use crate::math::approx_eq;
+use crate::transform::Transform2D;
 
 #[test]
 fn test_identity() {
@@ -66,8 +66,7 @@ fn test_inverse_round_trip() {
 
 #[test]
 fn test_decompose() {
-    let t = Transform2D::translate(2.0, 3.0)
-        .then(&Transform2D::rotate(std::f64::consts::PI / 2.0));
+    let t = Transform2D::translate(2.0, 3.0).then(&Transform2D::rotate(std::f64::consts::PI / 2.0));
     let (trans, rot, (sx, sy)) = t.decompose();
     assert!(approx_eq(trans.x(), 2.0, 1e-10));
     assert!(approx_eq(trans.y(), 3.0, 1e-10));

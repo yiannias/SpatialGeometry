@@ -11,22 +11,32 @@ pub struct Vector2 {
 
 impl Vector2 {
     pub fn new(x: f64, y: f64) -> Self {
-        Self { inner: DVec2::new(x, y) }
+        Self {
+            inner: DVec2::new(x, y),
+        }
     }
 
     pub fn from_points(start: &super::Coordinate, end: &super::Coordinate) -> Self {
-        Self { inner: end.inner - start.inner }
+        Self {
+            inner: end.inner - start.inner,
+        }
     }
 
-    pub fn x(&self) -> f64 { self.inner.x }
-    pub fn y(&self) -> f64 { self.inner.y }
+    pub fn x(&self) -> f64 {
+        self.inner.x
+    }
+    pub fn y(&self) -> f64 {
+        self.inner.y
+    }
 
     pub fn magnitude(&self) -> f64 {
         self.inner.length()
     }
 
     pub fn normalize(&self) -> Self {
-        Self { inner: self.inner.normalize() }
+        Self {
+            inner: self.inner.normalize(),
+        }
     }
 
     pub fn dot(&self, other: &Self) -> f64 {

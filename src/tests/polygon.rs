@@ -1,6 +1,6 @@
 use crate::Coordinate;
-use crate::polygon::*;
 use crate::math::approx_eq;
+use crate::polygon::*;
 
 #[test]
 fn test_signed_area_ccw_triangle() {
@@ -98,7 +98,11 @@ fn test_is_point_on_polygon_boundary_true() {
         Coordinate::new(1.0, 1.0),
         Coordinate::new(0.0, 1.0),
     ];
-    assert!(is_point_on_polygon_boundary(&Coordinate::new(0.5, 0.0), &verts, 1e-10));
+    assert!(is_point_on_polygon_boundary(
+        &Coordinate::new(0.5, 0.0),
+        &verts,
+        1e-10
+    ));
 }
 
 #[test]

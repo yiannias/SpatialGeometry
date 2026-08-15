@@ -1,6 +1,6 @@
-use crate::math::approx_eq;
-use crate::trim::{extend_line, trim_line, Boundary};
 use crate::Coordinate;
+use crate::math::approx_eq;
+use crate::trim::{Boundary, extend_line, trim_line};
 
 #[test]
 fn trim_against_line_boundary() {
@@ -72,7 +72,13 @@ fn trim_against_arc_boundary_respects_angle_range() {
     // only against the right-hand crossing, not the (filtered-out) left one.
     let start = Coordinate::new(-10.0, 2.0);
     let end = Coordinate::new(10.0, 2.0);
-    let boundary = Boundary::Arc(Coordinate::new(0.0, 0.0), 5.0, 0.0, std::f64::consts::FRAC_PI_2, true);
+    let boundary = Boundary::Arc(
+        Coordinate::new(0.0, 0.0),
+        5.0,
+        0.0,
+        std::f64::consts::FRAC_PI_2,
+        true,
+    );
     let pick = Coordinate::new(-5.0, 2.0);
 
     let (new_start, new_end) = trim_line(start, end, pick, &boundary).expect("trim should succeed");
@@ -98,7 +104,8 @@ fn extend_line_reaches_boundary() {
     // Pick nearer `end`, so the `end` side extends out to x=10.
     let pick = Coordinate::new(5.0, 0.0);
 
-    let (new_start, new_end) = extend_line(start, end, pick, &boundary).expect("extend should succeed");
+    let (new_start, new_end) =
+        extend_line(start, end, pick, &boundary).expect("extend should succeed");
     assert!(approx_eq(new_start.x(), 0.0, 1e-9));
     assert!(approx_eq(new_end.x(), 10.0, 1e-9));
 }
@@ -121,7 +128,8 @@ fn extend_line_picks_correct_endpoint() {
     // Pick nearer `start`, so the `start` side extends out to x=-10.
     let pick = Coordinate::new(0.0, 0.0);
 
-    let (new_start, new_end) = extend_line(start, end, pick, &boundary).expect("extend should succeed");
+    let (new_start, new_end) =
+        extend_line(start, end, pick, &boundary).expect("extend should succeed");
     assert!(approx_eq(new_start.x(), -10.0, 1e-9));
     assert!(approx_eq(new_end.x(), 5.0, 1e-9));
 }

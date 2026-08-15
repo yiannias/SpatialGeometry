@@ -80,7 +80,11 @@ fn angle_diff_ccw(from: f64, to: f64, is_ccw: bool) -> f64 {
     r
 }
 
-fn ray_filter_t_geq_0(base: &Coordinate, dir: &Coordinate, pts: Vec<Coordinate>) -> Vec<Coordinate> {
+fn ray_filter_t_geq_0(
+    base: &Coordinate,
+    dir: &Coordinate,
+    pts: Vec<Coordinate>,
+) -> Vec<Coordinate> {
     let dd = dir.x() * dir.x() + dir.y() * dir.y();
     if dd < 1e-15 {
         return Vec::new();
@@ -96,7 +100,11 @@ fn ray_filter_t_geq_0(base: &Coordinate, dir: &Coordinate, pts: Vec<Coordinate>)
 /// All intersections of the infinite line through `a`/`b` against
 /// `boundary`, restricted to `boundary`'s own extents where it has any
 /// (`Line`/`Arc`).
-pub fn line_boundary_intersections(a: Coordinate, b: Coordinate, boundary: &Boundary) -> Vec<Coordinate> {
+pub fn line_boundary_intersections(
+    a: Coordinate,
+    b: Coordinate,
+    boundary: &Boundary,
+) -> Vec<Coordinate> {
     match boundary {
         Boundary::Line(p1, p2) => intersection::line_line(&a, &b, p1, p2)
             .filter(|p| {
@@ -105,17 +113,23 @@ pub fn line_boundary_intersections(a: Coordinate, b: Coordinate, boundary: &Boun
             })
             .into_iter()
             .collect(),
-        Boundary::InfiniteLine(p1, p2) => intersection::line_line(&a, &b, p1, p2).into_iter().collect(),
+        Boundary::InfiniteLine(p1, p2) => intersection::line_line(&a, &b, p1, p2)
+            .into_iter()
+            .collect(),
         Boundary::Ray(base, dir) => {
             let p2 = Coordinate::new(base.x() + dir.x(), base.y() + dir.y());
-            let pts: Vec<Coordinate> = intersection::line_line(&a, &b, base, &p2).into_iter().collect();
+            let pts: Vec<Coordinate> = intersection::line_line(&a, &b, base, &p2)
+                .into_iter()
+                .collect();
             ray_filter_t_geq_0(base, dir, pts)
         }
         Boundary::Circle(center, radius) => intersection::line_circle(&a, &b, center, *radius),
-        Boundary::Arc(center, radius, start, end, is_ccw) => intersection::line_circle(&a, &b, center, *radius)
-            .into_iter()
-            .filter(|p| angle_in_arc_range(center.angle_to(p), *start, *end, *is_ccw))
-            .collect(),
+        Boundary::Arc(center, radius, start, end, is_ccw) => {
+            intersection::line_circle(&a, &b, center, *radius)
+                .into_iter()
+                .filter(|p| angle_in_arc_range(center.angle_to(p), *start, *end, *is_ccw))
+                .collect()
+        }
     }
 }
 
@@ -138,7 +152,11 @@ pub fn arc_boundary_intersections(
         .collect()
 }
 
-fn circle_boundary_intersections_raw(center: Coordinate, radius: f64, boundary: &Boundary) -> Vec<Coordinate> {
+fn circle_boundary_intersections_raw(
+    center: Coordinate,
+    radius: f64,
+    boundary: &Boundary,
+) -> Vec<Coordinate> {
     match boundary {
         Boundary::Line(p1, p2) => intersection::line_circle(p1, p2, &center, radius)
             .into_iter()
@@ -152,10 +170,12 @@ fn circle_boundary_intersections_raw(center: Coordinate, radius: f64, boundary: 
             intersection::ray_circle(base, &Vector2::new(dir.x(), dir.y()), &center, radius)
         }
         Boundary::Circle(c2, r2) => intersection::circle_circle(&center, radius, c2, *r2),
-        Boundary::Arc(c2, r2, s2, e2, ccw2) => intersection::circle_circle(&center, radius, c2, *r2)
-            .into_iter()
-            .filter(|p| angle_in_arc_range(c2.angle_to(p), *s2, *e2, *ccw2))
-            .collect(),
+        Boundary::Arc(c2, r2, s2, e2, ccw2) => {
+            intersection::circle_circle(&center, radius, c2, *r2)
+                .into_iter()
+                .filter(|p| angle_in_arc_range(c2.angle_to(p), *s2, *e2, *ccw2))
+                .collect()
+        }
     }
 }
 
@@ -164,7 +184,12 @@ fn circle_boundary_intersections_raw(center: Coordinate, radius: f64, boundary: 
 /// endpoints, if no intersection lies between `pick` and that end).
 /// Returns `None` if there's no boundary intersection anywhere on the
 /// segment (nothing to trim against).
-pub fn trim_line(start: Coordinate, end: Coordinate, pick: Coordinate, boundary: &Boundary) -> Option<(Coordinate, Coordinate)> {
+pub fn trim_line(
+    start: Coordinate,
+    end: Coordinate,
+    pick: Coordinate,
+    boundary: &Boundary,
+) -> Option<(Coordinate, Coordinate)> {
     let raw = line_boundary_intersections(start, end, boundary);
     let mut ts: Vec<f64> = raw
         .iter()
@@ -195,19 +220,32 @@ pub fn trim_line(start: Coordinate, end: Coordinate, pick: Coordinate, boundary:
 /// Extends whichever endpoint of `[start,end]` is nearer `pick` out to the
 /// nearest boundary intersection beyond that endpoint. `None` if there's no
 /// such intersection.
-pub fn extend_line(start: Coordinate, end: Coordinate, pick: Coordinate, boundary: &Boundary) -> Option<(Coordinate, Coordinate)> {
+pub fn extend_line(
+    start: Coordinate,
+    end: Coordinate,
+    pick: Coordinate,
+    boundary: &Boundary,
+) -> Option<(Coordinate, Coordinate)> {
     let extend_start = pick.distance_to(&start) < pick.distance_to(&end);
     let raw = line_boundary_intersections(start, end, boundary);
     let ts: Vec<f64> = raw.iter().map(|p| t_along(p, &start, &end)).collect();
     if extend_start {
-        let best = ts.iter().cloned().filter(|t| *t < -1e-9).fold(None, |acc: Option<f64>, t| {
-            Some(acc.map_or(t, |a| a.max(t)))
-        })?;
+        let best = ts
+            .iter()
+            .cloned()
+            .filter(|t| *t < -1e-9)
+            .fold(None, |acc: Option<f64>, t| {
+                Some(acc.map_or(t, |a| a.max(t)))
+            })?;
         Some((start.lerp(&end, best), end))
     } else {
-        let best = ts.iter().cloned().filter(|t| *t > 1.0 + 1e-9).fold(None, |acc: Option<f64>, t| {
-            Some(acc.map_or(t, |a| a.min(t)))
-        })?;
+        let best = ts
+            .iter()
+            .cloned()
+            .filter(|t| *t > 1.0 + 1e-9)
+            .fold(None, |acc: Option<f64>, t| {
+                Some(acc.map_or(t, |a| a.min(t)))
+            })?;
         Some((start, start.lerp(&end, best)))
     }
 }
@@ -253,7 +291,13 @@ pub fn trim_arc(
     if (hi - lo).abs() < 1e-9 {
         return None;
     }
-    let angle_at = |t: f64| if is_ccw { start + arc_len * t } else { start - arc_len * t };
+    let angle_at = |t: f64| {
+        if is_ccw {
+            start + arc_len * t
+        } else {
+            start - arc_len * t
+        }
+    };
     Some((angle_at(lo), angle_at(hi)))
 }
 
@@ -276,8 +320,14 @@ pub fn extend_arc(
     if arc_len < 1e-9 || arc_len > two_pi - 1e-9 {
         return None;
     }
-    let start_pt = Coordinate::new(center.x() + radius * start.cos(), center.y() + radius * start.sin());
-    let end_pt = Coordinate::new(center.x() + radius * end.cos(), center.y() + radius * end.sin());
+    let start_pt = Coordinate::new(
+        center.x() + radius * start.cos(),
+        center.y() + radius * start.sin(),
+    );
+    let end_pt = Coordinate::new(
+        center.x() + radius * end.cos(),
+        center.y() + radius * end.sin(),
+    );
     let extend_start = pick.distance_to(&start_pt) < pick.distance_to(&end_pt);
 
     let candidates = circle_boundary_intersections_raw(center, radius, boundary);
@@ -289,7 +339,13 @@ pub fn extend_arc(
     if gap_ts.is_empty() {
         return None;
     }
-    let angle_at = |t: f64| if is_ccw { start + arc_len * t } else { start - arc_len * t };
+    let angle_at = |t: f64| {
+        if is_ccw {
+            start + arc_len * t
+        } else {
+            start - arc_len * t
+        }
+    };
     if extend_start {
         let best = gap_ts.iter().cloned().fold(f64::MIN, f64::max);
         Some((angle_at(best), end))

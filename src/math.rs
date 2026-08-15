@@ -13,7 +13,13 @@ pub fn approx_zero(a: f64, tol: f64) -> bool {
 
 pub fn correct_angle(a: f64) -> f64 {
     let a = a % TAU;
-    if a > PI { a - TAU } else if a < -PI { a + TAU } else { a }
+    if a > PI {
+        a - TAU
+    } else if a < -PI {
+        a + TAU
+    } else {
+        a
+    }
 }
 
 pub fn normalize_angle(a: f64) -> f64 {
@@ -66,5 +72,11 @@ pub fn is_collinear(p1: &Coordinate, p2: &Coordinate, p3: &Coordinate, tol: f64)
 }
 
 pub fn clamp<T: PartialOrd>(val: T, min: T, max: T) -> T {
-    if val < min { min } else if val > max { max } else { val }
+    if val < min {
+        min
+    } else if val > max {
+        max
+    } else {
+        val
+    }
 }

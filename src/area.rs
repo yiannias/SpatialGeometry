@@ -13,7 +13,10 @@ impl Area {
     }
 
     pub fn from_point(point: Coordinate) -> Self {
-        Self { min: point, max: point }
+        Self {
+            min: point,
+            max: point,
+        }
     }
 
     pub fn width(&self) -> f64 {
@@ -49,24 +52,22 @@ impl Area {
     /// Expand this area to include a point.
     pub fn merge_point(&self, point: &Coordinate) -> Area {
         Area {
-            min: Coordinate::new(
-                self.min.x().min(point.x()),
-                self.min.y().min(point.y()),
-            ),
-            max: Coordinate::new(
-                self.max.x().max(point.x()),
-                self.max.y().max(point.y()),
-            ),
+            min: Coordinate::new(self.min.x().min(point.x()), self.min.y().min(point.y())),
+            max: Coordinate::new(self.max.x().max(point.x()), self.max.y().max(point.y())),
         }
     }
 
     pub fn contains(&self, point: &Coordinate) -> bool {
-        point.x() >= self.min.x() && point.x() <= self.max.x()
-            && point.y() >= self.min.y() && point.y() <= self.max.y()
+        point.x() >= self.min.x()
+            && point.x() <= self.max.x()
+            && point.y() >= self.min.y()
+            && point.y() <= self.max.y()
     }
 
     pub fn intersects(&self, other: &Area) -> bool {
-        self.min.x() <= other.max.x() && self.max.x() >= other.min.x()
-            && self.min.y() <= other.max.y() && self.max.y() >= other.min.y()
+        self.min.x() <= other.max.x()
+            && self.max.x() >= other.min.x()
+            && self.min.y() <= other.max.y()
+            && self.max.y() >= other.min.y()
     }
 }

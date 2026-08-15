@@ -16,9 +16,7 @@ impl Bezier {
     /// Evaluate the curve at parameter t (0..1).
     pub fn at(&self, t: f64) -> Coordinate {
         let one_t = 1.0 - t;
-        self.p0 * (one_t * one_t)
-            + self.p1 * (2.0 * one_t * t)
-            + self.p2 * (t * t)
+        self.p0 * (one_t * one_t) + self.p1 * (2.0 * one_t * t) + self.p2 * (t * t)
     }
 
     /// Approximate bounding box by sampling.

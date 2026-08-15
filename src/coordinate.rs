@@ -1,5 +1,5 @@
 use glam::DVec2;
-use std::ops::{Add, Sub, Mul, Div, Neg};
+use std::ops::{Add, Div, Mul, Neg, Sub};
 
 /// A 2D coordinate using `f64` precision.
 ///
@@ -12,11 +12,17 @@ pub struct Coordinate {
 
 impl Coordinate {
     pub fn new(x: f64, y: f64) -> Self {
-        Self { inner: DVec2::new(x, y) }
+        Self {
+            inner: DVec2::new(x, y),
+        }
     }
 
-    pub fn x(&self) -> f64 { self.inner.x }
-    pub fn y(&self) -> f64 { self.inner.y }
+    pub fn x(&self) -> f64 {
+        self.inner.x
+    }
+    pub fn y(&self) -> f64 {
+        self.inner.y
+    }
 
     /// Distance to another coordinate.
     pub fn distance_to(&self, other: &Coordinate) -> f64 {
@@ -30,12 +36,16 @@ impl Coordinate {
 
     /// Linear interpolation between two coordinates.
     pub fn lerp(&self, other: &Coordinate, t: f64) -> Coordinate {
-        Coordinate { inner: self.inner.lerp(other.inner, t) }
+        Coordinate {
+            inner: self.inner.lerp(other.inner, t),
+        }
     }
 
     /// Midpoint between two coordinates.
     pub fn midpoint(&self, other: &Coordinate) -> Coordinate {
-        Coordinate { inner: (self.inner + other.inner) * 0.5 }
+        Coordinate {
+            inner: (self.inner + other.inner) * 0.5,
+        }
     }
 
     /// Rotate this coordinate around a center point by an angle in radians.
@@ -45,18 +55,24 @@ impl Coordinate {
             offset.x * angle.cos() - offset.y * angle.sin(),
             offset.x * angle.sin() + offset.y * angle.cos(),
         );
-        Coordinate { inner: center.inner + rotated }
+        Coordinate {
+            inner: center.inner + rotated,
+        }
     }
 
     /// Scale this coordinate relative to a center point.
     pub fn scale_around(&self, center: &Coordinate, scale: f64) -> Coordinate {
         let offset = self.inner - center.inner;
-        Coordinate { inner: center.inner + offset * scale }
+        Coordinate {
+            inner: center.inner + offset * scale,
+        }
     }
 
     /// Translate by a delta.
     pub fn translate(&self, dx: f64, dy: f64) -> Coordinate {
-        Coordinate { inner: self.inner + DVec2::new(dx, dy) }
+        Coordinate {
+            inner: self.inner + DVec2::new(dx, dy),
+        }
     }
 
     pub fn angle(&self) -> f64 {
@@ -72,11 +88,15 @@ impl Coordinate {
     }
 
     pub fn norm(&self) -> Coordinate {
-        Coordinate { inner: self.inner.normalize() }
+        Coordinate {
+            inner: self.inner.normalize(),
+        }
     }
 
     pub fn norm_to(&self, length: f64) -> Coordinate {
-        Coordinate { inner: self.inner.normalize() * length }
+        Coordinate {
+            inner: self.inner.normalize() * length,
+        }
     }
 
     pub fn flip_xy(&self) -> Coordinate {
@@ -136,28 +156,36 @@ impl Coordinate {
 impl Add for Coordinate {
     type Output = Self;
     fn add(self, rhs: Self) -> Self::Output {
-        Coordinate { inner: self.inner + rhs.inner }
+        Coordinate {
+            inner: self.inner + rhs.inner,
+        }
     }
 }
 
 impl Sub for Coordinate {
     type Output = Self;
     fn sub(self, rhs: Self) -> Self::Output {
-        Coordinate { inner: self.inner - rhs.inner }
+        Coordinate {
+            inner: self.inner - rhs.inner,
+        }
     }
 }
 
 impl Mul<f64> for Coordinate {
     type Output = Self;
     fn mul(self, rhs: f64) -> Self::Output {
-        Coordinate { inner: self.inner * rhs }
+        Coordinate {
+            inner: self.inner * rhs,
+        }
     }
 }
 
 impl Div<f64> for Coordinate {
     type Output = Self;
     fn div(self, rhs: f64) -> Self::Output {
-        Coordinate { inner: self.inner / rhs }
+        Coordinate {
+            inner: self.inner / rhs,
+        }
     }
 }
 
