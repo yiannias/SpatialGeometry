@@ -26,7 +26,8 @@ pub use distance::*;
 pub use fillet::{ChamferResult, FilletResult, chamfer_lines, fillet_lines};
 pub use math::*;
 pub use offset::{
-    offset_arc, offset_circle, offset_construction_line, offset_line, offset_polyline_vertices,
+    OffsetPolylineResult, offset_arc, offset_circle, offset_construction_line, offset_line,
+    offset_polyline_vertices, offset_polyline_with_bulges,
 };
 pub use polygon::*;
 pub use spline::{SAMPLES_PER_SPAN, sample_bspline};
