@@ -1,0 +1,457 @@
+//! Offset (parallel) geometry primitives for the `offset` CAD command
+//! (`sdb_cmd::commands::modify_advanced`).
+//!
+//! No ECS dependency -- pure coordinate math using `Coordinate` and
+//! `Vector2`.
+//!
+//! **Sign convention** (matches AutoCAD's `OFFSET`):
+//! - Positive `distance` = left side of entity direction.
+//! - For circles/arcs: outward (larger radius).
+
+use crate::Coordinate;
+use crate::intersection;
+use crate::vector::Vector2;
+
+/// Offsets a line segment by `distance` (positive = left of `start`->`end`).
+///
+/// Returns the two new endpoints. A zero-length line returns both
+/// endpoints displaced by `distance` along an arbitrary perpendicular
+/// (Y-axis when the line has no direction).
+pub fn offset_line(start: Coordinate, end: Coordinate, distance: f64) -> (Coordinate, Coordinate) {
+    let dir = Vector2::from_points(&start, &end);
+    let len = dir.magnitude();
+    let perp = if len < 1e-12 {
+        // Degenerate: no direction. Use a fixed perpendicular (Y-axis).
+        Vector2::new(0.0, 1.0)
+    } else {
+        dir.normalize().perp()
+    };
+    let offset = Coordinate::new(perp.x() * distance, perp.y() * distance);
+    (start + offset, end + offset)
+}
+
+/// Offsets a circle concentrically by `distance`.
+///
+/// Returns `(new_center, new_radius)`, or `None` if the resulting radius
+/// would be non-positive (circle collapses inward to zero or negative).
+pub fn offset_circle(
+    center: Coordinate,
+    radius: f64,
+    distance: f64,
+) -> Option<(Coordinate, f64)> {
+    let new_radius = radius + distance;
+    if new_radius <= 0.0 {
+        return None;
+    }
+    Some((center, new_radius))
+}
+
+/// Offsets an arc concentrically by `distance`.
+///
+/// Returns `(new_center, new_radius, new_start_angle, new_end_angle, is_ccw)`,
+/// or `None` if the resulting radius would be non-positive.
+pub fn offset_arc(
+    center: Coordinate,
+    radius: f64,
+    start_angle: f64,
+    end_angle: f64,
+    is_ccw: bool,
+    distance: f64,
+) -> Option<(Coordinate, f64, f64, f64, bool)> {
+    let new_radius = radius + distance;
+    if new_radius <= 0.0 {
+        return None;
+    }
+    Some((center, new_radius, start_angle, end_angle, is_ccw))
+}
+
+/// Offsets a polyline by `distance` (positive = left of the direction of
+/// travel).
+///
+/// Each edge is shifted by its own left-perpendicular. Adjacent offset
+/// edges are joined at their intersection (miter join). If two adjacent
+/// edges are parallel (collinear or offset parallel lines), the offset
+/// vertices are connected directly.
+///
+/// Returns `None` if `vertices` has fewer than 2 points.
+pub fn offset_polyline_vertices(
+    vertices: &[Coordinate],
+    closed: bool,
+    distance: f64,
+) -> Option<Vec<Coordinate>> {
+    if vertices.len() < 2 {
+        return None;
+    }
+
+    let n = vertices.len();
+
+    // For each edge, compute the offset line as two points:
+    //   edge_i_start_offset = vertices[i] + perp_i * distance
+    //   edge_i_end_offset   = vertices[i+1] + perp_i * distance
+    // We store these as (offset_start, offset_end) per edge.
+    struct OffsetEdge {
+        offset_start: Coordinate,
+        offset_end: Coordinate,
+    }
+
+    let num_edges = if closed { n } else { n - 1 };
+    let mut edges: Vec<OffsetEdge> = Vec::with_capacity(num_edges);
+
+    for i in 0..num_edges {
+        let j = (i + 1) % n;
+        let dir = Vector2::from_points(&vertices[i], &vertices[j]);
+        let len = dir.magnitude();
+        let perp = if len < 1e-12 {
+            // Degenerate edge: use the previous edge's perp if available,
+            // otherwise a fixed perpendicular.
+            if let Some(prev) = edges.last() {
+                // Recover perp from previous edge's offset direction.
+                let prev_dir = prev.offset_end - prev.offset_start;
+                let plen = (prev_dir.x() * prev_dir.x() + prev_dir.y() * prev_dir.y()).sqrt();
+                if plen > 1e-12 {
+                    Vector2::new(prev_dir.x() / plen, prev_dir.y() / plen)
+                } else {
+                    Vector2::new(0.0, 1.0)
+                }
+            } else {
+                Vector2::new(0.0, 1.0)
+            }
+        } else {
+            dir.normalize().perp()
+        };
+
+        let dx = perp.x() * distance;
+        let dy = perp.y() * distance;
+        let offset = Coordinate::new(dx, dy);
+        edges.push(OffsetEdge {
+            offset_start: vertices[i] + offset,
+            offset_end: vertices[j] + offset,
+        });
+    }
+
+    // Now resolve each vertex (corner) by intersecting adjacent offset
+    // edges. For a closed polyline, edge i ends at vertex (i+1)%n, which
+    // is also where edge (i+1)%num_edges starts. For an open polyline,
+    // the first and last vertices are the offset endpoints of the first
+    // and last edges respectively.
+    let mut result: Vec<Coordinate> = Vec::with_capacity(n);
+
+    // First vertex (open polyline only): take it from the first edge's
+    // offset start. For closed, we'll resolve it as a corner.
+    if !closed {
+        result.push(edges[0].offset_start);
+    }
+
+    // Middle vertices: intersect adjacent offset edges.
+    let corner_count = if closed { num_edges } else { num_edges - 1 };
+    for i in 0..corner_count {
+        let j = (i + 1) % num_edges;
+        let pt = intersection::line_line(
+            &edges[i].offset_start,
+            &edges[i].offset_end,
+            &edges[j].offset_start,
+            &edges[j].offset_end,
+        );
+        match pt {
+            Some(pt) => result.push(pt),
+            None => {
+                // Parallel offset lines -- the two edges are collinear
+                // (or nearly so). Use the shared endpoint's offset.
+                // Both edges offset the same shared vertex; pick either
+                // edge's endpoint at that vertex (they should be the
+                // same for collinear edges).
+                result.push(edges[i].offset_end);
+            }
+        }
+    }
+
+    // Last vertex (open polyline only): take it from the last edge's
+    // offset end.
+    if !closed {
+        result.push(edges[num_edges - 1].offset_end);
+    }
+
+    Some(result)
+}
+
+/// Offsets a construction line (infinite) by `distance` (positive = left
+/// of `direction`).
+///
+/// Returns `(new_base, direction)`.
+pub fn offset_construction_line(
+    base: Coordinate,
+    direction: Coordinate,
+    distance: f64,
+) -> (Coordinate, Coordinate) {
+    let dir = Vector2::new(direction.x(), direction.y());
+    let len = dir.magnitude();
+    let perp = if len < 1e-12 {
+        Vector2::new(0.0, 1.0)
+    } else {
+        dir.normalize().perp()
+    };
+    let offset = Coordinate::new(perp.x() * distance, perp.y() * distance);
+    (base + offset, direction)
+}
+
+// ---------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const EPS: f64 = 1e-9;
+
+    fn approx_eq(a: f64, b: f64) -> bool {
+        (a - b).abs() < EPS
+    }
+
+    fn coord_eq(a: &Coordinate, b: &Coordinate) -> bool {
+        approx_eq(a.x(), b.x()) && approx_eq(a.y(), b.y())
+    }
+
+    // -----------------------------------------------------------------
+    // offset_line
+    // -----------------------------------------------------------------
+
+    #[test]
+    fn offset_line_horizontal() {
+        let (s, e) = offset_line(
+            Coordinate::new(0.0, 0.0),
+            Coordinate::new(10.0, 0.0),
+            5.0,
+        );
+        // Direction is (1,0), perp is (0,1). Offset up by 5.
+        assert!(coord_eq(&s, &Coordinate::new(0.0, 5.0)));
+        assert!(coord_eq(&e, &Coordinate::new(10.0, 5.0)));
+    }
+
+    #[test]
+    fn offset_line_vertical() {
+        let (s, e) = offset_line(
+            Coordinate::new(0.0, 0.0),
+            Coordinate::new(0.0, 10.0),
+            3.0,
+        );
+        // Direction is (0,1), perp is (-1,0). Offset left by 3.
+        assert!(coord_eq(&s, &Coordinate::new(-3.0, 0.0)));
+        assert!(coord_eq(&e, &Coordinate::new(-3.0, 10.0)));
+    }
+
+    #[test]
+    fn offset_line_negative_distance() {
+        let (s, e) = offset_line(
+            Coordinate::new(0.0, 0.0),
+            Coordinate::new(10.0, 0.0),
+            -5.0,
+        );
+        // Direction is (1,0), perp is (0,1). Negative distance = down.
+        assert!(coord_eq(&s, &Coordinate::new(0.0, -5.0)));
+        assert!(coord_eq(&e, &Coordinate::new(10.0, -5.0)));
+    }
+
+    #[test]
+    fn offset_line_zero_distance() {
+        let (s, e) = offset_line(
+            Coordinate::new(0.0, 0.0),
+            Coordinate::new(10.0, 0.0),
+            0.0,
+        );
+        assert!(coord_eq(&s, &Coordinate::new(0.0, 0.0)));
+        assert!(coord_eq(&e, &Coordinate::new(10.0, 0.0)));
+    }
+
+    #[test]
+    fn offset_line_zero_length() {
+        let (s, e) = offset_line(
+            Coordinate::new(5.0, 5.0),
+            Coordinate::new(5.0, 5.0),
+            3.0,
+        );
+        // Zero-length line: perp defaults to (0,1). Both points offset up.
+        assert!(coord_eq(&s, &Coordinate::new(5.0, 8.0)));
+        assert!(coord_eq(&e, &Coordinate::new(5.0, 8.0)));
+    }
+
+    #[test]
+    fn offset_line_preserves_length() {
+        let (s, e) = offset_line(
+            Coordinate::new(2.0, 3.0),
+            Coordinate::new(8.0, 7.0),
+            4.0,
+        );
+        let orig_len = Coordinate::new(2.0, 3.0).distance_to(&Coordinate::new(8.0, 7.0));
+        let new_len = s.distance_to(&e);
+        assert!(approx_eq(orig_len, new_len));
+    }
+
+    // -----------------------------------------------------------------
+    // offset_circle
+    // -----------------------------------------------------------------
+
+    #[test]
+    fn offset_circle_basic() {
+        let (c, r) = offset_circle(Coordinate::new(0.0, 0.0), 10.0, 5.0).unwrap();
+        assert!(coord_eq(&c, &Coordinate::new(0.0, 0.0)));
+        assert!(approx_eq(r, 15.0));
+    }
+
+    #[test]
+    fn offset_circle_inward() {
+        let (_c, r) = offset_circle(Coordinate::new(0.0, 0.0), 10.0, -5.0).unwrap();
+        assert!(approx_eq(r, 5.0));
+    }
+
+    #[test]
+    fn offset_circle_collapses() {
+        assert!(offset_circle(Coordinate::new(0.0, 0.0), 5.0, -10.0).is_none());
+    }
+
+    #[test]
+    fn offset_circle_exact_zero() {
+        assert!(offset_circle(Coordinate::new(0.0, 0.0), 5.0, -5.0).is_none());
+    }
+
+    #[test]
+    fn offset_circle_zero_radius() {
+        // Zero-radius circle expanded outward should work.
+        let (_c, r) = offset_circle(Coordinate::new(0.0, 0.0), 0.0, 5.0).unwrap();
+        assert!(approx_eq(r, 5.0));
+    }
+
+    // -----------------------------------------------------------------
+    // offset_arc
+    // -----------------------------------------------------------------
+
+    #[test]
+    fn offset_arc_basic() {
+        let (c, r, sa, ea, ccw) =
+            offset_arc(Coordinate::new(0.0, 0.0), 10.0, 0.0, 1.5, true, 3.0).unwrap();
+        assert!(coord_eq(&c, &Coordinate::new(0.0, 0.0)));
+        assert!(approx_eq(r, 13.0));
+        assert!(approx_eq(sa, 0.0));
+        assert!(approx_eq(ea, 1.5));
+        assert!(ccw);
+    }
+
+    #[test]
+    fn offset_arc_collapses() {
+        assert!(
+            offset_arc(Coordinate::new(0.0, 0.0), 5.0, 0.0, 1.0, true, -10.0).is_none()
+        );
+    }
+
+    // -----------------------------------------------------------------
+    // offset_polyline_vertices
+    // -----------------------------------------------------------------
+
+    #[test]
+    fn offset_polyline_triangle() {
+        // Right triangle: (0,0) -> (10,0) -> (0,10) -> back to start (closed)
+        let verts = vec![
+            Coordinate::new(0.0, 0.0),
+            Coordinate::new(10.0, 0.0),
+            Coordinate::new(0.0, 10.0),
+        ];
+        let result = offset_polyline_vertices(&verts, true, 2.0).unwrap();
+        assert_eq!(result.len(), 3);
+
+        // All vertices should be moved outward (left of each edge direction).
+        for pt in &result {
+            assert!(pt.x() > -0.5 && pt.y() > -0.5);
+        }
+    }
+
+    #[test]
+    fn offset_polyline_open() {
+        let verts = vec![
+            Coordinate::new(0.0, 0.0),
+            Coordinate::new(10.0, 0.0),
+        ];
+        let result = offset_polyline_vertices(&verts, false, 3.0).unwrap();
+        assert_eq!(result.len(), 2);
+        assert!(coord_eq(&result[0], &Coordinate::new(0.0, 3.0)));
+        assert!(coord_eq(&result[1], &Coordinate::new(10.0, 3.0)));
+    }
+
+    #[test]
+    fn offset_polyline_single_vertex() {
+        let verts = vec![Coordinate::new(0.0, 0.0)];
+        assert!(offset_polyline_vertices(&verts, false, 5.0).is_none());
+    }
+
+    #[test]
+    fn offset_polyline_empty() {
+        assert!(offset_polyline_vertices(&[], false, 5.0).is_none());
+    }
+
+    #[test]
+    fn offset_polyline_right_angle() {
+        // L-shape: (0,0) -> (10,0) -> (10,5)
+        //
+        // Edge 0: (0,0)->(10,0), dir=(10,0), perp=(0,1)
+        //   offset_start=(0,2), offset_end=(10,2)
+        // Edge 1: (10,0)->(10,5), dir=(0,5), perp=(-1,0)
+        //   offset_start=(8,0), offset_end=(8,5)
+        //
+        // Miter intersection: line y=2 meets line x=8 -> (8,2)
+        // Last vertex: edge 1's offset end = (8,5)
+        let verts = vec![
+            Coordinate::new(0.0, 0.0),
+            Coordinate::new(10.0, 0.0),
+            Coordinate::new(10.0, 5.0),
+        ];
+        let result = offset_polyline_vertices(&verts, false, 2.0).unwrap();
+        assert_eq!(result.len(), 3);
+
+        // First vertex: offset of first edge's start, at (0, 2)
+        assert!(coord_eq(&result[0], &Coordinate::new(0.0, 2.0)));
+        // Middle vertex: miter intersection at (8, 2)
+        assert!(coord_eq(&result[1], &Coordinate::new(8.0, 2.0)));
+        // Last vertex: offset of last edge's end, at (8, 5)
+        assert!(coord_eq(&result[2], &Coordinate::new(8.0, 5.0)));
+    }
+
+    #[test]
+    fn offset_polyline_collinear_edges() {
+        // Three collinear vertices: (0,0) -> (5,0) -> (10,0)
+        let verts = vec![
+            Coordinate::new(0.0, 0.0),
+            Coordinate::new(5.0, 0.0),
+            Coordinate::new(10.0, 0.0),
+        ];
+        let result = offset_polyline_vertices(&verts, false, 3.0).unwrap();
+        assert_eq!(result.len(), 3);
+        assert!(coord_eq(&result[0], &Coordinate::new(0.0, 3.0)));
+        assert!(coord_eq(&result[1], &Coordinate::new(5.0, 3.0)));
+        assert!(coord_eq(&result[2], &Coordinate::new(10.0, 3.0)));
+    }
+
+    // -----------------------------------------------------------------
+    // offset_construction_line
+    // -----------------------------------------------------------------
+
+    #[test]
+    fn offset_construction_line_horizontal() {
+        let (base, dir) = offset_construction_line(
+            Coordinate::new(0.0, 0.0),
+            Coordinate::new(10.0, 0.0),
+            5.0,
+        );
+        assert!(coord_eq(&base, &Coordinate::new(0.0, 5.0)));
+        assert!(coord_eq(&dir, &Coordinate::new(10.0, 0.0)));
+    }
+
+    #[test]
+    fn offset_construction_line_vertical() {
+        let (base, dir) = offset_construction_line(
+            Coordinate::new(0.0, 0.0),
+            Coordinate::new(0.0, 10.0),
+            3.0,
+        );
+        assert!(coord_eq(&base, &Coordinate::new(-3.0, 0.0)));
+        assert!(coord_eq(&dir, &Coordinate::new(0.0, 10.0)));
+    }
+}

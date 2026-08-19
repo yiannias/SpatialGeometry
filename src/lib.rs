@@ -10,6 +10,7 @@ pub mod distance;
 pub mod fillet;
 pub mod intersection;
 pub mod math;
+pub mod offset;
 pub mod polygon;
 pub mod spline;
 pub mod transform;
@@ -24,6 +25,9 @@ pub use coordinate::Coordinate;
 pub use distance::*;
 pub use fillet::{ChamferResult, FilletResult, chamfer_lines, fillet_lines};
 pub use math::*;
+pub use offset::{
+    offset_arc, offset_circle, offset_construction_line, offset_line, offset_polyline_vertices,
+};
 pub use polygon::*;
 pub use spline::{SAMPLES_PER_SPAN, sample_bspline};
 pub use transform::Transform2D;
