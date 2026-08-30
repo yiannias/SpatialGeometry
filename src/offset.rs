@@ -34,11 +34,7 @@ pub fn offset_line(start: Coordinate, end: Coordinate, distance: f64) -> (Coordi
 ///
 /// Returns `(new_center, new_radius)`, or `None` if the resulting radius
 /// would be non-positive (circle collapses inward to zero or negative).
-pub fn offset_circle(
-    center: Coordinate,
-    radius: f64,
-    distance: f64,
-) -> Option<(Coordinate, f64)> {
+pub fn offset_circle(center: Coordinate, radius: f64, distance: f64) -> Option<(Coordinate, f64)> {
     let new_radius = radius + distance;
     if new_radius <= 0.0 {
         return None;
@@ -221,12 +217,7 @@ enum OffsetEdge {
 /// endpoints). The sign is determined by the cross product of the chord
 /// direction and the center-offset-from-midpoint, matching the DXF
 /// convention (positive = arc bulges left of chord direction = CCW).
-fn bulge_from_arc(
-    p1: Coordinate,
-    p2: Coordinate,
-    center: Coordinate,
-    radius: f64,
-) -> f64 {
+fn bulge_from_arc(p1: Coordinate, p2: Coordinate, center: Coordinate, radius: f64) -> f64 {
     let dx = p2.x() - p1.x();
     let dy = p2.y() - p1.y();
     let d_sq = dx * dx + dy * dy;
@@ -314,10 +305,7 @@ pub fn offset_polyline_with_bulges(
             let dy = p2.y() - p1.y();
             let d = (dx * dx + dy * dy).sqrt();
             if d < 1e-12 {
-                edges.push(OffsetEdge::Line {
-                    start: p1,
-                    end: p2,
-                });
+                edges.push(OffsetEdge::Line { start: p1, end: p2 });
                 continue;
             }
             let b_sq = b * b;
@@ -338,17 +326,13 @@ pub fn offset_polyline_with_bulges(
             let r_new = r + distance;
             if r_new <= 1e-12 {
                 // Arc collapses — degenerate, treat as straight.
-                edges.push(OffsetEdge::Line {
-                    start: p1,
-                    end: p2,
-                });
+                edges.push(OffsetEdge::Line { start: p1, end: p2 });
                 continue;
             }
 
             // Offset center: same direction from chord midpoint, scaled
             // by the new radius.
-            let _new_perp_offset = d * (1.0 - (r_new * 4.0 * b.abs() / d - 1.0))
-                / (4.0 * b);
+            let _new_perp_offset = d * (1.0 - (r_new * 4.0 * b.abs() / d - 1.0)) / (4.0 * b);
             // Simpler: just scale the offset along the same perpendicular.
             let center_offset = Coordinate::new(px * distance, py * distance);
             let new_center = center + center_offset;
@@ -427,11 +411,7 @@ pub fn offset_polyline_with_bulges(
             OffsetEdge::Line { .. } => {
                 result_bulges.push(0.0);
             }
-            OffsetEdge::Arc {
-                center,
-                radius,
-                ..
-            } => {
+            OffsetEdge::Arc { center, radius, .. } => {
                 result_bulges.push(bulge_from_arc(v1, v2, *center, *radius));
             }
         }
@@ -449,39 +429,20 @@ pub fn offset_polyline_with_bulges(
 fn resolve_corner(prev: &OffsetEdge, curr: &OffsetEdge, original_corner: Coordinate) -> Coordinate {
     match (prev, curr) {
         // Line-Line: existing intersection.
-        (
-            OffsetEdge::Line {
-                start: ps, end: pe,
-            },
-            OffsetEdge::Line {
-                start: ns, end: ne,
-            },
-        ) => intersection::line_line(ps, pe, ns, ne).unwrap_or(*pe),
+        (OffsetEdge::Line { start: ps, end: pe }, OffsetEdge::Line { start: ns, end: ne }) => {
+            intersection::line_line(ps, pe, ns, ne).unwrap_or(*pe)
+        }
 
         // Line (prev) → Arc (curr): intersect prev's offset line with
         // curr's offset circle.
-        (
-            OffsetEdge::Line {
-                start: ps, end: pe,
-            },
-            OffsetEdge::Arc {
-                center, radius, ..
-            },
-        ) => {
+        (OffsetEdge::Line { start: ps, end: pe }, OffsetEdge::Arc { center, radius, .. }) => {
             let pts = intersection::line_circle(ps, pe, center, *radius);
             pick_closest(&pts, &original_corner).unwrap_or(*pe)
         }
 
         // Arc (prev) → Line (curr): intersect prev's offset circle with
         // curr's offset line.
-        (
-            OffsetEdge::Arc {
-                center, radius, ..
-            },
-            OffsetEdge::Line {
-                start: ns, end: ne,
-            },
-        ) => {
+        (OffsetEdge::Arc { center, radius, .. }, OffsetEdge::Line { start: ns, end: ne }) => {
             let pts = intersection::line_circle(ns, ne, center, *radius);
             pick_closest(&pts, &original_corner).unwrap_or(*ne)
         }
@@ -554,11 +515,7 @@ mod tests {
 
     #[test]
     fn offset_line_horizontal() {
-        let (s, e) = offset_line(
-            Coordinate::new(0.0, 0.0),
-            Coordinate::new(10.0, 0.0),
-            5.0,
-        );
+        let (s, e) = offset_line(Coordinate::new(0.0, 0.0), Coordinate::new(10.0, 0.0), 5.0);
         // Direction is (1,0), perp is (0,1). Offset up by 5.
         assert!(coord_eq(&s, &Coordinate::new(0.0, 5.0)));
         assert!(coord_eq(&e, &Coordinate::new(10.0, 5.0)));
@@ -566,11 +523,7 @@ mod tests {
 
     #[test]
     fn offset_line_vertical() {
-        let (s, e) = offset_line(
-            Coordinate::new(0.0, 0.0),
-            Coordinate::new(0.0, 10.0),
-            3.0,
-        );
+        let (s, e) = offset_line(Coordinate::new(0.0, 0.0), Coordinate::new(0.0, 10.0), 3.0);
         // Direction is (0,1), perp is (-1,0). Offset left by 3.
         assert!(coord_eq(&s, &Coordinate::new(-3.0, 0.0)));
         assert!(coord_eq(&e, &Coordinate::new(-3.0, 10.0)));
@@ -578,11 +531,7 @@ mod tests {
 
     #[test]
     fn offset_line_negative_distance() {
-        let (s, e) = offset_line(
-            Coordinate::new(0.0, 0.0),
-            Coordinate::new(10.0, 0.0),
-            -5.0,
-        );
+        let (s, e) = offset_line(Coordinate::new(0.0, 0.0), Coordinate::new(10.0, 0.0), -5.0);
         // Direction is (1,0), perp is (0,1). Negative distance = down.
         assert!(coord_eq(&s, &Coordinate::new(0.0, -5.0)));
         assert!(coord_eq(&e, &Coordinate::new(10.0, -5.0)));
@@ -590,22 +539,14 @@ mod tests {
 
     #[test]
     fn offset_line_zero_distance() {
-        let (s, e) = offset_line(
-            Coordinate::new(0.0, 0.0),
-            Coordinate::new(10.0, 0.0),
-            0.0,
-        );
+        let (s, e) = offset_line(Coordinate::new(0.0, 0.0), Coordinate::new(10.0, 0.0), 0.0);
         assert!(coord_eq(&s, &Coordinate::new(0.0, 0.0)));
         assert!(coord_eq(&e, &Coordinate::new(10.0, 0.0)));
     }
 
     #[test]
     fn offset_line_zero_length() {
-        let (s, e) = offset_line(
-            Coordinate::new(5.0, 5.0),
-            Coordinate::new(5.0, 5.0),
-            3.0,
-        );
+        let (s, e) = offset_line(Coordinate::new(5.0, 5.0), Coordinate::new(5.0, 5.0), 3.0);
         // Zero-length line: perp defaults to (0,1). Both points offset up.
         assert!(coord_eq(&s, &Coordinate::new(5.0, 8.0)));
         assert!(coord_eq(&e, &Coordinate::new(5.0, 8.0)));
@@ -613,11 +554,7 @@ mod tests {
 
     #[test]
     fn offset_line_preserves_length() {
-        let (s, e) = offset_line(
-            Coordinate::new(2.0, 3.0),
-            Coordinate::new(8.0, 7.0),
-            4.0,
-        );
+        let (s, e) = offset_line(Coordinate::new(2.0, 3.0), Coordinate::new(8.0, 7.0), 4.0);
         let orig_len = Coordinate::new(2.0, 3.0).distance_to(&Coordinate::new(8.0, 7.0));
         let new_len = s.distance_to(&e);
         assert!(approx_eq(orig_len, new_len));
@@ -674,9 +611,7 @@ mod tests {
 
     #[test]
     fn offset_arc_collapses() {
-        assert!(
-            offset_arc(Coordinate::new(0.0, 0.0), 5.0, 0.0, 1.0, true, -10.0).is_none()
-        );
+        assert!(offset_arc(Coordinate::new(0.0, 0.0), 5.0, 0.0, 1.0, true, -10.0).is_none());
     }
 
     // -----------------------------------------------------------------
@@ -702,10 +637,7 @@ mod tests {
 
     #[test]
     fn offset_polyline_open() {
-        let verts = vec![
-            Coordinate::new(0.0, 0.0),
-            Coordinate::new(10.0, 0.0),
-        ];
+        let verts = vec![Coordinate::new(0.0, 0.0), Coordinate::new(10.0, 0.0)];
         let result = offset_polyline_vertices(&verts, false, 3.0).unwrap();
         assert_eq!(result.len(), 2);
         assert!(coord_eq(&result[0], &Coordinate::new(0.0, 3.0)));
@@ -771,22 +703,16 @@ mod tests {
 
     #[test]
     fn offset_construction_line_horizontal() {
-        let (base, dir) = offset_construction_line(
-            Coordinate::new(0.0, 0.0),
-            Coordinate::new(10.0, 0.0),
-            5.0,
-        );
+        let (base, dir) =
+            offset_construction_line(Coordinate::new(0.0, 0.0), Coordinate::new(10.0, 0.0), 5.0);
         assert!(coord_eq(&base, &Coordinate::new(0.0, 5.0)));
         assert!(coord_eq(&dir, &Coordinate::new(10.0, 0.0)));
     }
 
     #[test]
     fn offset_construction_line_vertical() {
-        let (base, dir) = offset_construction_line(
-            Coordinate::new(0.0, 0.0),
-            Coordinate::new(0.0, 10.0),
-            3.0,
-        );
+        let (base, dir) =
+            offset_construction_line(Coordinate::new(0.0, 0.0), Coordinate::new(0.0, 10.0), 3.0);
         assert!(coord_eq(&base, &Coordinate::new(-3.0, 0.0)));
         assert!(coord_eq(&dir, &Coordinate::new(0.0, 10.0)));
     }
@@ -805,8 +731,7 @@ mod tests {
             Coordinate::new(10.0, 10.0),
         ];
         let bulges = vec![0.0, 0.0];
-        let result =
-            offset_polyline_with_bulges(&verts, &bulges, false, 3.0).unwrap();
+        let result = offset_polyline_with_bulges(&verts, &bulges, false, 3.0).unwrap();
         let straight = offset_polyline_vertices(&verts, false, 3.0).unwrap();
         assert_eq!(result.vertices.len(), straight.len());
         for (a, b) in result.vertices.iter().zip(straight.iter()) {
@@ -823,8 +748,7 @@ mod tests {
         let p2 = Coordinate::new(10.0, 0.0);
         let verts = vec![p1, p2];
         let bulges = vec![1.0];
-        let result =
-            offset_polyline_with_bulges(&verts, &bulges, false, 2.0).unwrap();
+        let result = offset_polyline_with_bulges(&verts, &bulges, false, 2.0).unwrap();
         // The offset arc should have 2 vertices (start and end) and 1 bulge.
         assert_eq!(result.vertices.len(), 2);
         assert_eq!(result.bulges.len(), 1);
@@ -846,8 +770,7 @@ mod tests {
             Coordinate::new(5.0, 8.0),
         ];
         let bulges = vec![0.0, 0.0, 0.5]; // third edge is an arc
-        let result =
-            offset_polyline_with_bulges(&verts, &bulges, true, 1.0).unwrap();
+        let result = offset_polyline_with_bulges(&verts, &bulges, true, 1.0).unwrap();
         assert_eq!(result.vertices.len(), 3);
         assert_eq!(result.bulges.len(), 3);
         // First two edges should be straight (bulge = 0).
@@ -864,8 +787,7 @@ mod tests {
         let p2 = Coordinate::new(10.0, 0.0);
         let verts = vec![p1, p2];
         let bulges = vec![-1.0];
-        let result =
-            offset_polyline_with_bulges(&verts, &bulges, false, 2.0).unwrap();
+        let result = offset_polyline_with_bulges(&verts, &bulges, false, 2.0).unwrap();
         assert_eq!(result.bulges.len(), 1);
         // Negative bulge offset inward should stay negative (or collapse).
         if result.bulges[0].abs() > 1e-6 {
