@@ -6,6 +6,7 @@ pub mod fillet;
 pub mod intersection;
 pub mod math;
 pub mod polygon;
+pub mod region;
 pub mod transform;
 pub mod trim;
 pub mod vector_ext;
