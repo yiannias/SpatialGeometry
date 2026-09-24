@@ -42,6 +42,29 @@ fn rectangle_lines(x0: f64, y0: f64, x1: f64, y1: f64, gap: f64) -> Vec<Boundary
     ]
 }
 
+fn square_loop(x0: f64, y0: f64, x1: f64, y1: f64, source: usize) -> BoundaryCurve {
+    BoundaryCurve {
+        geometry: BoundaryGeometry::Polyline {
+            points: vec![
+                Coordinate::new(x0, y0),
+                Coordinate::new(x1, y0),
+                Coordinate::new(x1, y1),
+                Coordinate::new(x0, y1),
+            ],
+            bulges: Vec::new(),
+            closed: true,
+        },
+        source,
+    }
+}
+
+fn assert_clockwise(points: &[Coordinate]) {
+    assert!(
+        crate::polygon::signed_area(points) < 0.0,
+        "hole must be clockwise"
+    );
+}
+
 #[test]
 fn rectangle_four_lines_closes_exactly() {
     let curves = rectangle_lines(0.0, 0.0, 10.0, 5.0, 0.0);
@@ -72,6 +95,76 @@ fn rectangle_with_large_gap_reports_no_closed_region() {
         }
         other => panic!("expected NoClosedRegion, got {other:?}"),
     }
+}
+
+#[test]
+fn point_pick_finds_inner_circle_island_but_pick_inside_circle_selects_it() {
+    let mut curves = rectangle_lines(0.0, 0.0, 10.0, 10.0, 0.0);
+    curves.push(BoundaryCurve {
+        geometry: BoundaryGeometry::Circle {
+            center: Coordinate::new(5.0, 5.0),
+            radius: 1.0,
+        },
+        source: 4,
+    });
+    let between = find_region_at_point(&curves, Coordinate::new(2.0, 2.0), TOL).unwrap();
+    assert_eq!(between.holes.len(), 1);
+    assert!(between.sources.contains(&4));
+    assert_clockwise(&between.holes[0]);
+
+    let inside = find_region_at_point(&curves, Coordinate::new(5.0, 5.0), TOL).unwrap();
+    assert!(inside.holes.is_empty());
+    assert!(crate::polygon::area(&inside.outer) < 4.0);
+}
+
+#[test]
+fn point_pick_finds_two_islands() {
+    let mut curves = rectangle_lines(0.0, 0.0, 10.0, 10.0, 0.0);
+    curves.push(square_loop(2.0, 2.0, 3.0, 3.0, 4));
+    curves.push(square_loop(6.0, 6.0, 8.0, 8.0, 5));
+    let region = find_region_at_point(&curves, Coordinate::new(1.0, 1.0), TOL).unwrap();
+    assert_eq!(region.holes.len(), 2);
+    assert!(region.sources.contains(&4) && region.sources.contains(&5));
+    for hole in &region.holes {
+        assert_clockwise(hole);
+    }
+}
+
+#[test]
+fn point_pick_only_reports_top_level_nested_island() {
+    let mut curves = rectangle_lines(0.0, 0.0, 10.0, 10.0, 0.0);
+    curves.push(square_loop(2.0, 2.0, 8.0, 8.0, 4));
+    curves.push(BoundaryCurve {
+        geometry: BoundaryGeometry::Circle {
+            center: Coordinate::new(5.0, 5.0),
+            radius: 1.0,
+        },
+        source: 5,
+    });
+    let region = find_region_at_point(&curves, Coordinate::new(1.0, 1.0), TOL).unwrap();
+    assert_eq!(region.holes.len(), 1);
+    assert!(region.sources.contains(&4));
+    assert!(!region.sources.contains(&5));
+}
+
+#[test]
+fn point_pick_does_not_report_island_touching_outer_boundary() {
+    let mut curves = rectangle_lines(0.0, 0.0, 10.0, 10.0, 0.0);
+    curves.push(square_loop(0.0, 3.0, 2.0, 5.0, 4));
+    let region = find_region_at_point(&curves, Coordinate::new(7.0, 7.0), TOL).unwrap();
+    assert!(region.holes.is_empty());
+}
+
+#[test]
+fn point_pick_accepts_loose_inner_loop_with_sub_tolerance_gap() {
+    let mut curves = rectangle_lines(0.0, 0.0, 10.0, 10.0, 0.0);
+    curves.extend(rectangle_lines(2.0, 2.0, 4.0, 4.0, 0.3 * TOL));
+    for curve in &mut curves[4..] {
+        curve.source += 4;
+    }
+    let region = find_region_at_point(&curves, Coordinate::new(1.0, 1.0), TOL).unwrap();
+    assert_eq!(region.holes.len(), 1);
+    assert!(region.sources.contains(&7));
 }
 
 // ---------------------------------------------------------------------
@@ -304,6 +397,16 @@ fn selection_single_circle_is_itself() {
     }];
     let region = find_region_from_selection(&curves, TOL).unwrap();
     assert_area_close(&region, PI * 9.0);
+}
+
+#[test]
+fn selection_closed_inner_loop_becomes_hole() {
+    let mut curves = rectangle_lines(0.0, 0.0, 10.0, 10.0, 0.0);
+    curves.push(square_loop(3.0, 3.0, 7.0, 7.0, 4));
+    let region = find_region_from_selection(&curves, TOL).unwrap();
+    assert_eq!(region.holes.len(), 1);
+    assert!(region.sources.contains(&4));
+    assert_clockwise(&region.holes[0]);
 }
 
 #[test]

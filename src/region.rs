@@ -63,10 +63,6 @@
 //!
 //! # Deferred
 //!
-//! - **Islands (holes):** `Region::holes` is always empty. Nothing here
-//!   computes nested bounded faces as holes of an outer one; a face is
-//!   returned as a single flat loop. See `Region` doc for how to extend
-//!   this if it's needed later.
 //! - **True arc boundaries:** every curve is flattened to straight
 //!   segments before any topology work happens, so a returned `Region`'s
 //!   loops are always polygons, never arcs/ellipses. This matches
@@ -148,13 +144,10 @@ pub enum BoundaryGeometry {
 
 /// A closed face of the arrangement, flattened to a polygon.
 ///
-/// `outer` is wound counter-clockwise, compatible with
-/// `FillPattern2D::boundaries` (first loop = outer). `holes` is always
-/// empty today -- island detection isn't implemented; if it is added
-/// later, each hole should be wound clockwise per the same convention
-/// `FillPattern2D`'s consumers already expect from "outer CCW, holes CW".
+/// `outer` is wound counter-clockwise and every hole clockwise, compatible
+/// with `FillPattern2D::boundaries` (first loop = outer, later loops = holes).
 /// `sources` lists (deduplicated, unspecified order) every input curve's
-/// `source` that contributed an edge to `outer`.
+/// `source` that contributed an edge to the outer boundary or a reported hole.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Region {
     pub outer: Vec<Coordinate>,
@@ -879,6 +872,7 @@ fn trim_dangling(graph: &Graph) -> (Vec<bool>, Vec<usize>) {
 // Face tracing
 // ---------------------------------------------------------------------
 
+#[derive(Clone)]
 struct Face {
     loop_nodes: Vec<usize>,
     area: f64, // signed; positive = bounded (CCW), negative/zero = unbounded side
@@ -1033,6 +1027,72 @@ fn component_bbox(graph: &Graph, comp: &[usize]) -> (Coordinate, Coordinate) {
     (min, max)
 }
 
+fn point_segment_distance(point: Coordinate, a: Coordinate, b: Coordinate) -> f64 {
+    let dx = b.x() - a.x();
+    let dy = b.y() - a.y();
+    let len2 = dx * dx + dy * dy;
+    if len2 <= 1e-24 {
+        return point.distance_to(&a);
+    }
+    let t = (((point.x() - a.x()) * dx + (point.y() - a.y()) * dy) / len2).clamp(0.0, 1.0);
+    point.distance_to(&Coordinate::new(a.x() + t * dx, a.y() + t * dy))
+}
+
+/// Only strict, top-level child loops are holes. A tolerance-wide boundary
+/// margin prevents a loop that touches or nearly touches the outer rim from
+/// being counted twice when the arrangement already represents that contact.
+fn strictly_contains_loop(container: &[Coordinate], candidate: &[Coordinate], tol: f64) -> bool {
+    candidate.iter().all(|p| {
+        is_point_in_polygon(p, container)
+            && container.iter().enumerate().all(|(i, a)| {
+                point_segment_distance(*p, *a, container[(i + 1) % container.len()]) > tol
+            })
+    })
+}
+
+fn region_with_islands(mut region: Region, faces: &[Face], graph: &Graph, tol: f64) -> Region {
+    let mut candidates: Vec<(Vec<Coordinate>, &Face)> = faces
+        .iter()
+        .filter(|face| face.area > 1e-12)
+        .map(|face| {
+            (
+                face.loop_nodes
+                    .iter()
+                    .map(|&n| graph.nodes[n])
+                    .collect::<Vec<Coordinate>>(),
+                face,
+            )
+        })
+        .filter(|(loop_points, _)| strictly_contains_loop(&region.outer, loop_points, tol))
+        .collect();
+    candidates.sort_by(|a, b| signed_area(&a.0).total_cmp(&signed_area(&b.0)));
+
+    for i in 0..candidates.len() {
+        let loop_points = &candidates[i].0;
+        // A candidate nested inside another candidate is an island within an
+        // island and is filled again, so only direct children become holes.
+        let nested = candidates.iter().enumerate().any(|(j, (parent, _))| {
+            i != j
+                && signed_area(parent) > signed_area(loop_points) + tol * tol
+                && is_point_in_polygon(&loop_points[0], parent)
+        });
+        if nested {
+            continue;
+        }
+        let mut hole = loop_points.clone();
+        if signed_area(&hole) > 0.0 {
+            hole.reverse();
+        }
+        for &source in &candidates[i].1.sources {
+            if !region.sources.contains(&source) {
+                region.sources.push(source);
+            }
+        }
+        region.holes.push(hole);
+    }
+    region
+}
+
 // ---------------------------------------------------------------------
 // Public API
 // ---------------------------------------------------------------------
@@ -1080,7 +1140,7 @@ pub fn find_region_at_point(
         }
     }
     let (dangle_alive, _) = trim_dangling(&graph);
-    let mut alive = dangle_alive;
+    let mut alive = dangle_alive.clone();
     for (idx, &(a, b, _)) in graph.edges.iter().enumerate() {
         if !node_mask[a] || !node_mask[b] {
             alive[idx] = false;
@@ -1103,9 +1163,48 @@ pub fn find_region_at_point(
     }
 
     match best {
-        Some(face) => Ok(face_to_region(&graph, face)),
+        Some(face) => {
+            let region = face_to_region(&graph, face);
+            let (outer_min, outer_max) = polygon_bbox(&region.outer);
+            // Include disconnected components that can be islands, while
+            // keeping unrelated geometry elsewhere in a large drawing out
+            // of the second face-tracing pass.
+            let mut island_nodes = vec![false; graph.nodes.len()];
+            for &n in &face.loop_nodes {
+                island_nodes[n] = true;
+            }
+            for comp in &components {
+                let (min, max) = component_bbox(&graph, comp);
+                if min.x() >= outer_min.x() - tol
+                    && max.x() <= outer_max.x() + tol
+                    && min.y() >= outer_min.y() - tol
+                    && max.y() <= outer_max.y() + tol
+                {
+                    for &n in comp {
+                        island_nodes[n] = true;
+                    }
+                }
+            }
+            let mut island_alive = dangle_alive;
+            for (idx, &(a, b, _)) in graph.edges.iter().enumerate() {
+                island_alive[idx] &= island_nodes[a] && island_nodes[b];
+            }
+            let island_faces = trace_faces(&graph, &island_alive);
+            let region = region_with_islands(region, &island_faces, &graph, tol);
+            Ok(region)
+        }
         None => Err(nearest_gap_error(&graph, point)),
     }
+}
+
+fn polygon_bbox(points: &[Coordinate]) -> (Coordinate, Coordinate) {
+    let mut min = points[0];
+    let mut max = points[0];
+    for &p in &points[1..] {
+        min = Coordinate::new(min.x().min(p.x()), min.y().min(p.y()));
+        max = Coordinate::new(max.x().max(p.x()), max.y().max(p.y()));
+    }
+    (min, max)
 }
 
 fn nearest_gap_error(graph: &Graph, point: Coordinate) -> RegionError {
@@ -1196,7 +1295,12 @@ pub fn find_region_from_selection(
         return Err(RegionError::SelectionNotClosed { gaps });
     }
     if bounded.len() == 1 {
-        return Ok(face_to_region(&graph, bounded[0]));
+        return Ok(region_with_islands(
+            face_to_region(&graph, bounded[0]),
+            &bounded.iter().map(|f| (*f).clone()).collect::<Vec<_>>(),
+            &graph,
+            tol,
+        ));
     }
 
     // Multiple bounded faces: check whether their union has a single
@@ -1233,7 +1337,48 @@ pub fn find_region_from_selection(
                 }
             }
         }
-        return Ok(region);
+        return Ok(region_with_islands(
+            region,
+            &bounded.iter().map(|f| (*f).clone()).collect::<Vec<_>>(),
+            &graph,
+            tol,
+        ));
+    }
+
+    // Separate nested selections (an outer boundary plus disconnected
+    // island loops) do not share graph edges, so the union-boundary pass
+    // correctly sees multiple loops. Treat the largest loop as the selected
+    // region when every other selected loop lies strictly inside it.
+    if let Some(outer) = bounded
+        .iter()
+        .copied()
+        .max_by(|a, b| a.area.total_cmp(&b.area))
+    {
+        let outer_points: Vec<Coordinate> =
+            outer.loop_nodes.iter().map(|&n| graph.nodes[n]).collect();
+        let all_nested = bounded.iter().copied().all(|face| {
+            std::ptr::eq(face, outer) || {
+                let points: Vec<Coordinate> =
+                    face.loop_nodes.iter().map(|&n| graph.nodes[n]).collect();
+                strictly_contains_loop(&outer_points, &points, tol)
+            }
+        });
+        if all_nested {
+            let mut region = face_to_region(&graph, outer);
+            for face in &bounded {
+                for &source in &face.sources {
+                    if !region.sources.contains(&source) {
+                        region.sources.push(source);
+                    }
+                }
+            }
+            return Ok(region_with_islands(
+                region,
+                &bounded.iter().map(|f| (*f).clone()).collect::<Vec<_>>(),
+                &graph,
+                tol,
+            ));
+        }
     }
 
     let gaps = dangling.iter().map(|&n| graph.nodes[n]).collect();
