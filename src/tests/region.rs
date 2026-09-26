@@ -279,7 +279,7 @@ fn two_overlapping_circles_lens_and_crescent() {
 }
 
 #[test]
-fn exploratory_overlapping_circles_cut_by_line() {
+fn overlapping_circles_cut_by_line_pick_the_smallest_face() {
     let curves = vec![
         BoundaryCurve {
             geometry: BoundaryGeometry::Circle {
@@ -297,24 +297,33 @@ fn exploratory_overlapping_circles_cut_by_line() {
         },
         line(Coordinate::new(-1.0, 13.2), Coordinate::new(23.0, -14.0), 2),
     ];
-    for tol in [0.01, 0.02, 0.05, 0.1, 0.5] {
-        for point in [
-            Coordinate::new(-7.0, 0.0),
-            Coordinate::new(2.6, 9.3),
-            Coordinate::new(5.5, 7.0),
-            Coordinate::new(5.5, 3.0),
-            Coordinate::new(14.0, -7.0),
-            Coordinate::new(18.0, 2.0),
-        ] {
-            let region = find_region_at_point(&curves, point, tol).unwrap();
-            println!(
-                "tol={tol} point={point:?} area={} vertices={} sources={:?}",
-                crate::polygon::area(&region.outer),
-                region.outer.len(),
-                region.sources
-            );
-        }
+    let points = [
+        Coordinate::new(-7.0, 0.0),
+        Coordinate::new(2.6, 9.3),
+        Coordinate::new(5.5, 7.0),
+        Coordinate::new(5.5, 3.0),
+        Coordinate::new(14.0, -7.0),
+        Coordinate::new(18.0, 2.0),
+    ];
+    let regions: Vec<_> = points
+        .iter()
+        .map(|point| find_region_at_point(&curves, *point, 0.1).unwrap())
+        .collect();
+    for (point, region) in points.iter().zip(&regions) {
+        assert!(
+            crate::polygon::is_point_in_polygon(point, &region.outer),
+            "selected region should contain {point:?}"
+        );
     }
+    let mut areas: Vec<_> = regions
+        .iter()
+        .map(|region| crate::polygon::area(&region.outer))
+        .collect();
+    areas.sort_by(f64::total_cmp);
+    assert!(
+        areas.windows(2).all(|pair| pair[1] - pair[0] > 1.0),
+        "each pick should select a distinct smallest face, got {areas:?}"
+    );
 }
 
 // ---------------------------------------------------------------------
