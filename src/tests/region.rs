@@ -278,6 +278,45 @@ fn two_overlapping_circles_lens_and_crescent() {
     assert!(crate::polygon::area(&lens.outer) < crate::polygon::area(&crescent.outer));
 }
 
+#[test]
+fn exploratory_overlapping_circles_cut_by_line() {
+    let curves = vec![
+        BoundaryCurve {
+            geometry: BoundaryGeometry::Circle {
+                center: Coordinate::new(0.0, 0.0),
+                radius: 10.0,
+            },
+            source: 0,
+        },
+        BoundaryCurve {
+            geometry: BoundaryGeometry::Circle {
+                center: Coordinate::new(11.0, 2.0),
+                radius: 10.0,
+            },
+            source: 1,
+        },
+        line(Coordinate::new(-1.0, 13.2), Coordinate::new(23.0, -14.0), 2),
+    ];
+    for tol in [0.01, 0.02, 0.05, 0.1, 0.5] {
+        for point in [
+            Coordinate::new(-7.0, 0.0),
+            Coordinate::new(2.6, 9.3),
+            Coordinate::new(5.5, 7.0),
+            Coordinate::new(5.5, 3.0),
+            Coordinate::new(14.0, -7.0),
+            Coordinate::new(18.0, 2.0),
+        ] {
+            let region = find_region_at_point(&curves, point, tol).unwrap();
+            println!(
+                "tol={tol} point={point:?} area={} vertices={} sources={:?}",
+                crate::polygon::area(&region.outer),
+                region.outer.len(),
+                region.sources
+            );
+        }
+    }
+}
+
 // ---------------------------------------------------------------------
 // Arc + chord line: "D" shape
 // ---------------------------------------------------------------------
