@@ -92,7 +92,7 @@ pub struct BoundaryCurve {
 /// The supported curve kinds. Arcs use the same
 /// center/radius/start_angle/end_angle/is_ccw convention as
 /// [`crate::trim`]'s arc helpers (radians, standard `atan2` frame).
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum BoundaryGeometry {
     Line {
         a: Coordinate,
@@ -184,6 +184,14 @@ struct FlatChain {
     points: Vec<Coordinate>,
     closed: bool,
     source: usize,
+}
+
+/// Flatten a source in its own coordinate frame before applying a general
+/// placement transform. Callers scale tolerance by the transform's norm so
+/// nested/non-uniform Link placements retain world-space closure precision.
+pub fn flatten_boundary_curve(curve: &BoundaryCurve, chord_tol: f64) -> (Vec<Coordinate>, bool) {
+    let chain = flatten_curve(curve, chord_tol);
+    (chain.points, chain.closed)
 }
 
 /// Segment count for a circular arc of `radius` sweeping `sweep` (>= 0)
