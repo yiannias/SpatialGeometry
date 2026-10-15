@@ -3,6 +3,7 @@
 //! Uses `glam` for vector math and provides CAD-specific types
 //! like `Coordinate`, `Area`, and `Bezier` curves.
 
+pub mod angle_snap;
 pub mod area;
 pub mod bezier;
 pub mod coordinate;
@@ -20,6 +21,7 @@ pub mod vector;
 
 pub use intersection::*;
 
+pub use angle_snap::{angular_distance, soft_snap_angle};
 pub use area::Area;
 pub use bezier::{Bezier, BezierCubic};
 pub use coordinate::Coordinate;
