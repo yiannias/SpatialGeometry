@@ -14,6 +14,7 @@ pub mod math;
 pub mod offset;
 pub mod polygon;
 pub mod region;
+pub mod snap;
 pub mod spline;
 pub mod transform;
 pub mod trim;
