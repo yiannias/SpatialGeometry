@@ -38,7 +38,7 @@ pub struct ChamferResult {
 /// 2026-10-15: "fillet doesn't seem to work". Clicking anywhere along a line is
 /// fine in AutoCAD, so the side is decided by which way the pick lies from the
 /// corner instead.
-fn side_direction(
+pub fn side_direction(
     corner: Coordinate,
     p1: Coordinate,
     p2: Coordinate,
