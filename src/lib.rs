@@ -17,6 +17,7 @@ pub mod region;
 pub mod spline;
 pub mod transform;
 pub mod trim;
+pub mod trim_remove;
 pub mod vector;
 
 pub use intersection::*;
@@ -36,9 +37,10 @@ pub use polygon::*;
 pub use spline::{SAMPLES_PER_SPAN, sample_bspline};
 pub use transform::Transform2D;
 pub use trim::{
-    Boundary, angle_in_arc_range, arc_boundary_intersections, extend_arc, extend_line,
-    line_boundary_intersections, trim_arc, trim_line,
+    Boundary, angle_in_arc_range, arc_boundary_intersections, extend_arc, extend_arc_multi,
+    extend_line, extend_line_multi, line_boundary_intersections, trim_arc, trim_line,
 };
+pub use trim_remove::{ArcTrim, LineTrim, trim_arc_remove, trim_circle_remove, trim_line_remove};
 pub use vector::Vector2;
 
 #[cfg(test)]

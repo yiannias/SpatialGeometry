@@ -9,6 +9,7 @@ pub mod polygon;
 pub mod region;
 pub mod transform;
 pub mod trim;
+pub mod trim_remove;
 pub mod vector_ext;
 
 #[test]

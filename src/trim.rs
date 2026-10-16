@@ -27,7 +27,7 @@ pub enum Boundary {
 /// Fraction of the way from `a` to `b` that `p` (assumed collinear with
 /// `a`/`b`, up to fp error) sits at. `0.0` == `a`, `1.0` == `b`; can fall
 /// outside `[0,1]` for points beyond either end.
-fn t_along(p: &Coordinate, a: &Coordinate, b: &Coordinate) -> f64 {
+pub(crate) fn t_along(p: &Coordinate, a: &Coordinate, b: &Coordinate) -> f64 {
     let dx = b.x() - a.x();
     let dy = b.y() - a.y();
     let len2 = dx * dx + dy * dy;
@@ -37,7 +37,7 @@ fn t_along(p: &Coordinate, a: &Coordinate, b: &Coordinate) -> f64 {
     ((p.x() - a.x()) * dx + (p.y() - a.y()) * dy) / len2
 }
 
-fn normalize_angle(a: f64) -> f64 {
+pub(crate) fn normalize_angle(a: f64) -> f64 {
     let two_pi = std::f64::consts::TAU;
     let mut a = a % two_pi;
     if a < 0.0 {
@@ -70,7 +70,7 @@ pub fn angle_in_arc_range(angle: f64, start: f64, end: f64, is_ccw: bool) -> boo
 
 /// Positive sweep magnitude (in `[0, TAU)`) from `from` to `to`, travelling
 /// in the `is_ccw` direction.
-fn angle_diff_ccw(from: f64, to: f64, is_ccw: bool) -> f64 {
+pub(crate) fn angle_diff_ccw(from: f64, to: f64, is_ccw: bool) -> f64 {
     let two_pi = std::f64::consts::TAU;
     let raw = if is_ccw { to - from } else { from - to };
     let mut r = raw % two_pi;
@@ -152,7 +152,7 @@ pub fn arc_boundary_intersections(
         .collect()
 }
 
-fn circle_boundary_intersections_raw(
+pub(crate) fn circle_boundary_intersections_raw(
     center: Coordinate,
     radius: f64,
     boundary: &Boundary,
@@ -226,9 +226,24 @@ pub fn extend_line(
     pick: Coordinate,
     boundary: &Boundary,
 ) -> Option<(Coordinate, Coordinate)> {
+    extend_line_multi(start, end, pick, std::slice::from_ref(boundary))
+}
+
+/// [`extend_line`] against any number of cutting edges: the nearest
+/// intersection beyond the picked end, over all of them, wins -- AutoCAD's
+/// EXTEND stops at the first boundary it meets.
+pub fn extend_line_multi(
+    start: Coordinate,
+    end: Coordinate,
+    pick: Coordinate,
+    boundaries: &[Boundary],
+) -> Option<(Coordinate, Coordinate)> {
     let extend_start = pick.distance_to(&start) < pick.distance_to(&end);
-    let raw = line_boundary_intersections(start, end, boundary);
-    let ts: Vec<f64> = raw.iter().map(|p| t_along(p, &start, &end)).collect();
+    let ts: Vec<f64> = boundaries
+        .iter()
+        .flat_map(|b| line_boundary_intersections(start, end, b))
+        .map(|p| t_along(&p, &start, &end))
+        .collect();
     if extend_start {
         let best = ts
             .iter()
@@ -315,6 +330,27 @@ pub fn extend_arc(
     pick: Coordinate,
     boundary: &Boundary,
 ) -> Option<(f64, f64)> {
+    extend_arc_multi(
+        center,
+        radius,
+        start,
+        end,
+        is_ccw,
+        pick,
+        std::slice::from_ref(boundary),
+    )
+}
+
+/// [`extend_arc`] against any number of cutting edges (nearest wins).
+pub fn extend_arc_multi(
+    center: Coordinate,
+    radius: f64,
+    start: f64,
+    end: f64,
+    is_ccw: bool,
+    pick: Coordinate,
+    boundaries: &[Boundary],
+) -> Option<(f64, f64)> {
     let arc_len = angle_diff_ccw(start, end, is_ccw);
     let two_pi = std::f64::consts::TAU;
     if arc_len < 1e-9 || arc_len > two_pi - 1e-9 {
@@ -330,7 +366,10 @@ pub fn extend_arc(
     );
     let extend_start = pick.distance_to(&start_pt) < pick.distance_to(&end_pt);
 
-    let candidates = circle_boundary_intersections_raw(center, radius, boundary);
+    let candidates: Vec<Coordinate> = boundaries
+        .iter()
+        .flat_map(|b| circle_boundary_intersections_raw(center, radius, b))
+        .collect();
     let gap_ts: Vec<f64> = candidates
         .iter()
         .map(|p| angle_diff_ccw(start, center.angle_to(p), is_ccw) / arc_len)
