@@ -195,39 +195,3 @@ impl Neg for Coordinate {
         Coordinate { inner: -self.inner }
     }
 }
-
-/// Lossless conversions with the shared kit's `Coordinate` (the kit never
-/// depends on `sdb_*`, so the impls live here).
-impl From<spatial_hatch_kit::model::Coordinate> for Coordinate {
-    fn from(c: spatial_hatch_kit::model::Coordinate) -> Self {
-        Coordinate::new(c.x(), c.y())
-    }
-}
-
-impl From<Coordinate> for spatial_hatch_kit::model::Coordinate {
-    fn from(c: Coordinate) -> Self {
-        spatial_hatch_kit::model::Coordinate::new(c.x(), c.y())
-    }
-}
-
-#[cfg(test)]
-mod kit_tests {
-    use super::*;
-    use spatial_hatch_kit::model::Coordinate as KitCoordinate;
-
-    #[test]
-    fn kit_coordinate_round_trip_is_bit_exact() {
-        for (x, y) in [(0.1 + 0.2, -0.0), (f64::MIN_POSITIVE, 1e300)] {
-            let sdb = Coordinate::new(x, y);
-            let kit: KitCoordinate = sdb.into();
-            assert_eq!(kit.x().to_bits(), x.to_bits());
-            assert_eq!(kit.y().to_bits(), y.to_bits());
-            let back: Coordinate = kit.into();
-            assert_eq!(back.x().to_bits(), x.to_bits());
-            assert_eq!(back.y().to_bits(), y.to_bits());
-            let from_kit: Coordinate = KitCoordinate::new(x, y).into();
-            assert_eq!(from_kit.x().to_bits(), x.to_bits());
-            assert_eq!(from_kit.y().to_bits(), y.to_bits());
-        }
-    }
-}

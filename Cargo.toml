@@ -1,11 +1,16 @@
 [package]
-name = "sdb_geometry"
+name = "spatial-geometry"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.85"
+license = "MIT"
+description = "Precision 2D geometry (f64) shared by SpatialDrawingBoard and SpatialHatchKit. Never depends on any app's crates."
+
+[lib]
+name = "spatial_geometry"
 
 [dependencies]
 glam = "0.34"
-spatial-hatch-kit = { path = "../../../SpatialHatchKit" }
 serde = { version = "1.0", features = ["derive"], optional = true }
 
 [features]
