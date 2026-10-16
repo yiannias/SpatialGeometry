@@ -152,7 +152,7 @@ pub fn arc_boundary_intersections(
         .collect()
 }
 
-pub(crate) fn circle_boundary_intersections_raw(
+pub fn circle_boundary_intersections_raw(
     center: Coordinate,
     radius: f64,
     boundary: &Boundary,
