@@ -27,6 +27,45 @@ pub struct ChamferResult {
 /// (whichever of `a1`/`a2` is nearer `pick_a`, and likewise for `b`).
 /// `None` if the lines are parallel (no corner) or a line's pick-side
 /// endpoint coincides with the corner (degenerate, no direction).
+/// The direction, from `corner` along the line `p1`-`p2`, of the side the pick
+/// is on -- the part of the line the fillet or chamfer keeps.
+///
+/// This used to take the line's *nearer endpoint* to the pick and point at it,
+/// which breaks the common case: when the lines meet at an endpoint (an
+/// ordinary corner) and the pick is nearer that end than the far one, the
+/// "nearer endpoint" is the corner itself, the direction has no length, and the
+/// command failed with "Lines are parallel or degenerate" -- Chris,
+/// 2026-10-15: "fillet doesn't seem to work". Clicking anywhere along a line is
+/// fine in AutoCAD, so the side is decided by which way the pick lies from the
+/// corner instead.
+fn side_direction(
+    corner: Coordinate,
+    p1: Coordinate,
+    p2: Coordinate,
+    pick: Coordinate,
+) -> Coordinate {
+    let (dx, dy) = (p2.x() - p1.x(), p2.y() - p1.y());
+    let length = (dx * dx + dy * dy).sqrt();
+    if length < 1e-12 {
+        return Coordinate::new(0.0, 0.0);
+    }
+    let (ux, uy) = (dx / length, dy / length);
+    let along = (pick.x() - corner.x()) * ux + (pick.y() - corner.y()) * uy;
+    let sign = if along.abs() > 1e-9 {
+        along.signum()
+    } else {
+        // The pick is at the corner itself: take the longer side.
+        let to_p2 = (p2.x() - corner.x()) * ux + (p2.y() - corner.y()) * uy;
+        let to_p1 = (p1.x() - corner.x()) * ux + (p1.y() - corner.y()) * uy;
+        if to_p2.abs() >= to_p1.abs() {
+            to_p2.signum()
+        } else {
+            to_p1.signum()
+        }
+    };
+    Coordinate::new(ux * sign, uy * sign)
+}
+
 fn corner_and_dirs(
     a1: Coordinate,
     a2: Coordinate,
@@ -36,18 +75,8 @@ fn corner_and_dirs(
     pick_b: Coordinate,
 ) -> Option<(Coordinate, Coordinate, Coordinate)> {
     let corner = intersection::line_line(&a1, &a2, &b1, &b2)?;
-    let end_a = if pick_a.distance_to(&a1) <= pick_a.distance_to(&a2) {
-        a1
-    } else {
-        a2
-    };
-    let end_b = if pick_b.distance_to(&b1) <= pick_b.distance_to(&b2) {
-        b1
-    } else {
-        b2
-    };
-    let dir_a = end_a - corner;
-    let dir_b = end_b - corner;
+    let dir_a = side_direction(corner, a1, a2, pick_a);
+    let dir_b = side_direction(corner, b1, b2, pick_b);
     let len_a = (dir_a.x() * dir_a.x() + dir_a.y() * dir_a.y()).sqrt();
     let len_b = (dir_b.x() * dir_b.x() + dir_b.y() * dir_b.y()).sqrt();
     if len_a < 1e-9 || len_b < 1e-9 {

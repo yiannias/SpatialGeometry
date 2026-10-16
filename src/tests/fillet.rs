@@ -161,3 +161,41 @@ fn chamfer_parallel_lines_returns_none() {
 
     assert!(chamfer_lines(a1, a2, pick_a, b1, b2, pick_b, 1.0, 1.0).is_none());
 }
+
+/// Clicking a line anywhere must work, including the half nearer the corner
+/// when the lines meet at an endpoint (Chris, 2026-10-15: "fillet doesn't seem
+/// to work"). The pick used to be turned into "the nearer endpoint", which was
+/// the corner itself, so the fillet failed as "parallel or degenerate".
+#[test]
+fn fillet_works_wherever_along_the_lines_they_are_picked() {
+    let c = |x: f64, y: f64| Coordinate::new(x, y);
+    let (corner, a_end, b_end) = (c(0.0, 0.0), c(10.0, 0.0), c(0.0, 10.0));
+    for pick_a in [c(1.0, 0.0), c(5.0, 0.0), c(9.0, 0.0)] {
+        for pick_b in [c(0.0, 1.0), c(0.0, 5.0), c(0.0, 9.0)] {
+            let result = fillet_lines(corner, a_end, pick_a, corner, b_end, pick_b, 0.5)
+                .unwrap_or_else(|| panic!("fillet failed for picks {pick_a:?} {pick_b:?}"));
+            assert!((result.arc_radius - 0.5).abs() < 1e-9);
+            // A right-angle corner: the tangent points are one radius from it.
+            assert!((result.trim_a.x() - 0.5).abs() < 1e-9 && result.trim_a.y().abs() < 1e-9);
+            assert!((result.trim_b.y() - 0.5).abs() < 1e-9 && result.trim_b.x().abs() < 1e-9);
+        }
+    }
+}
+
+/// Lines that cross (an X): the picks choose the quadrant.
+#[test]
+fn fillet_of_crossing_lines_follows_the_pick_sides() {
+    let c = |x: f64, y: f64| Coordinate::new(x, y);
+    let result = fillet_lines(
+        c(-10.0, 0.0),
+        c(10.0, 0.0),
+        c(-3.0, 0.0),
+        c(0.0, -10.0),
+        c(0.0, 10.0),
+        c(0.0, 4.0),
+        1.0,
+    )
+    .expect("crossing lines fillet");
+    // Picked left of the crossing on one line and above it on the other.
+    assert!(result.trim_a.x() < 0.0 && result.trim_b.y() > 0.0);
+}
