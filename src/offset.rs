@@ -348,11 +348,19 @@ pub fn offset_polyline_with_bulges(
         });
     }
 
-    let corner_count = if closed { num_edges } else { num_edges - 1 };
-    for i in 0..corner_count {
-        let j = (i + 1) % num_edges;
-        let corner_pt = resolve_corner(&edges[i], &edges[j], vertices[(i + 1) % n]);
-        result_vertices.push(corner_pt);
+    if closed {
+        // Vertex i of a closed result is the corner where edge i-1 meets
+        // edge i, so result vertex i stays paired with input vertex i and
+        // edge i runs from result vertex i to i+1 (as phase 3 assumes).
+        for i in 0..num_edges {
+            let prev = (i + num_edges - 1) % num_edges;
+            result_vertices.push(resolve_corner(&edges[prev], &edges[i], vertices[i]));
+        }
+    } else {
+        for i in 0..num_edges - 1 {
+            let corner_pt = resolve_corner(&edges[i], &edges[i + 1], vertices[i + 1]);
+            result_vertices.push(corner_pt);
+        }
     }
 
     // Last vertex (open polyline): take from last edge's end.
@@ -886,5 +894,57 @@ mod tests {
         let verts = vec![Coordinate::new(0.0, 0.0)];
         let result = offset_polyline_with_bulges(&verts, &[], false, 1.0);
         assert!(result.is_none());
+    }
+
+    // -----------------------------------------------------------------
+    // offset_polyline_with_bulges
+    // -----------------------------------------------------------------
+
+    fn arc_of(r: &OffsetPolylineResult, i: usize) -> crate::segment::ArcSeg {
+        let n = r.vertices.len();
+        crate::segment::bulge_to_arc(r.vertices[i], r.vertices[(i + 1) % n], r.bulges[i])
+            .expect("arc segment")
+    }
+
+    fn slot(bulge: f64) -> (Vec<Coordinate>, Vec<f64>) {
+        (
+            vec![
+                Coordinate::new(200.0, 0.0),
+                Coordinate::new(300.0, 0.0),
+                Coordinate::new(300.0, 60.0),
+                Coordinate::new(200.0, 60.0),
+            ],
+            vec![0.0, 0.0, bulge, 0.0],
+        )
+    }
+
+    #[test]
+    fn closed_polyline_arc_offsets_concentrically() {
+        let (v, b) = slot(0.5);
+        let src = crate::segment::bulge_to_arc(v[2], v[3], 0.5).unwrap();
+        for (dist, radius) in [(5.0, src.radius - 5.0), (-5.0, src.radius + 5.0)] {
+            let r = offset_polyline_with_bulges(&v, &b, true, dist).unwrap();
+            assert_eq!(r.vertices.len(), 4);
+            let a = arc_of(&r, 2);
+            assert!(coord_eq(&a.center, &src.center), "{:?}", a.center);
+            assert!((a.radius - radius).abs() < 1e-9, "{}", a.radius);
+            // Vertex i stays paired with input vertex i.
+            let d = dist.signum() * 5.0;
+            assert!(approx_eq(r.vertices[0].x(), 200.0 + d));
+            assert!(approx_eq(r.vertices[0].y(), d));
+        }
+    }
+
+    #[test]
+    fn closed_polyline_negative_bulge_offsets_concentrically() {
+        let (v, b) = slot(-0.5);
+        let src = crate::segment::bulge_to_arc(v[2], v[3], -0.5).unwrap();
+        for (dist, radius) in [(5.0, src.radius + 5.0), (-5.0, src.radius - 5.0)] {
+            let r = offset_polyline_with_bulges(&v, &b, true, dist).unwrap();
+            let a = arc_of(&r, 2);
+            assert!(coord_eq(&a.center, &src.center), "{:?}", a.center);
+            assert!((a.radius - radius).abs() < 1e-9, "{}", a.radius);
+            assert!(a.sweep < 0.0);
+        }
     }
 }
