@@ -210,38 +210,29 @@ enum OffsetEdge {
         end: Coordinate,
         center: Coordinate,
         radius: f64,
+        /// Winding of the original arc, kept so the bulge sign and a major
+        /// arc's extent survive trimming.
+        ccw: bool,
     },
 }
 
-/// Compute the bulge value from arc geometry (center, radius, chord
-/// endpoints). The sign is determined by the cross product of the chord
-/// direction and the center-offset-from-midpoint, matching the DXF
-/// convention (positive = arc bulges left of chord direction = CCW).
-fn bulge_from_arc(p1: Coordinate, p2: Coordinate, center: Coordinate, radius: f64) -> f64 {
-    let dx = p2.x() - p1.x();
-    let dy = p2.y() - p1.y();
-    let d_sq = dx * dx + dy * dy;
-    if d_sq < 1e-20 || radius < 1e-12 {
+/// Bulge of the arc on `center` running from `p1` to `p2` in the given
+/// winding. The sweep is measured in that winding, so a major arc stays major
+/// and the sign always matches the winding (a chord-side test cannot tell a
+/// major arc from a minor one). Returns 0 when the ends coincide or the arc
+/// would be a full turn, since a polyline segment cannot express either.
+fn bulge_from_arc(p1: Coordinate, p2: Coordinate, center: Coordinate, ccw: bool) -> f64 {
+    let a1 = center.angle_to(&p1);
+    let a2 = center.angle_to(&p2);
+    let sweep = if ccw {
+        (a2 - a1).rem_euclid(std::f64::consts::TAU)
+    } else {
+        -(a1 - a2).rem_euclid(std::f64::consts::TAU)
+    };
+    if sweep.abs() < 1e-12 || sweep.abs() > std::f64::consts::TAU - 1e-9 {
         return 0.0;
     }
-    let d = d_sq.sqrt();
-    // Inverse of r = d(1+b²)/(4|b|): solve d·u² - 4r·u + d = 0 for u = |b|.
-    // The smaller root corresponds to the "normal" arc (bulge < 1 for minor).
-    let disc = 4.0 * radius * radius - d * d;
-    if disc < 0.0 {
-        return 0.0;
-    }
-    let b_abs = (2.0 * radius - disc.sqrt()) / d;
-    let b_abs = b_abs.abs().min(1.0);
-
-    // Sign from cross product: positive = center left of chord = positive
-    // bulge (CCW arc in DXF convention).
-    let mx = (p1.x() + p2.x()) / 2.0;
-    let my = (p1.y() + p2.y()) / 2.0;
-    let cross = dx * (center.y() - my) - dy * (center.x() - mx);
-    let sign = if cross > 0.0 { 1.0 } else { -1.0 };
-
-    sign * b_abs
+    (sweep / 4.0).tan()
 }
 
 /// Offsets a polyline by `distance`, preserving bulge (arc) data through
@@ -249,8 +240,10 @@ fn bulge_from_arc(p1: Coordinate, p2: Coordinate, center: Coordinate, radius: f6
 ///
 /// For each edge:
 /// - Straight segments (bulge == 0) are offset as parallel lines.
-/// - Arc segments (bulge != 0) are offset concentrically (radius +
-///   distance for outward arcs, radius - distance for inward arcs).
+/// - Arc segments (bulge != 0) are offset concentrically (radius - distance for a counter-clockwise arc, radius + distance for a
+///   clockwise one: positive distance is left of travel, as for lines). The
+///   arc keeps its winding and angular extent; if the radius would reach zero
+///   it collapses to the chord offset like a straight segment.
 ///
 /// Corners between adjacent offset edges are resolved via intersection:
 /// - Line-Line: existing `line_line` intersection.
@@ -258,9 +251,8 @@ fn bulge_from_arc(p1: Coordinate, p2: Coordinate, center: Coordinate, radius: f6
 /// - Arc-Arc: `circle_circle` intersection, picking the point nearest
 ///   the original corner.
 ///
-/// The output bulge for each edge is recomputed from the offset arc's
-/// actual geometry (center, radius, chord), preserving the arc direction
-/// through the offset.
+/// The output bulge for each edge is recomputed from the (possibly trimmed)
+/// endpoints on the offset arc's centre, measured in the original winding.
 ///
 /// Returns `None` if `vertices` has fewer than 2 points.
 pub fn offset_polyline_with_bulges(
@@ -300,78 +292,47 @@ pub fn offset_polyline_with_bulges(
                 end: p2 + offset,
             });
         } else {
-            // Arc segment — offset concentrically.
-            let dx = p2.x() - p1.x();
-            let dy = p2.y() - p1.y();
-            let d = (dx * dx + dy * dy).sqrt();
-            if d < 1e-12 {
+            // Arc segment: offset concentrically. Positive distance is to the
+            // left of travel (as for lines), which is toward the centre of a
+            // counter-clockwise arc and away from it for a clockwise one.
+            let Some(arc) = crate::segment::bulge_to_arc(p1, p2, b) else {
                 edges.push(OffsetEdge::Line { start: p1, end: p2 });
                 continue;
-            }
-            let b_sq = b * b;
-            let r = d * (1.0 + b_sq) / (4.0 * b.abs());
-            // Center perpendicular offset from chord midpoint (positive =
-            // left of chord direction for positive bulge).
-            let perp_offset = d * (1.0 - b_sq) / (4.0 * b);
-            let mx = (p1.x() + p2.x()) / 2.0;
-            let my = (p1.y() + p2.y()) / 2.0;
-            let px = -dy / d;
-            let py = dx / d;
-            let cx = mx + px * perp_offset;
-            let cy = my + py * perp_offset;
-            let center = Coordinate::new(cx, cy);
-
-            // Offset radius: positive distance = outward for positive
-            // bulge (CCW), outward for negative bulge (CW).
-            let r_new = r + distance;
+            };
+            let ccw = arc.sweep > 0.0;
+            let r_new = if ccw {
+                arc.radius - distance
+            } else {
+                arc.radius + distance
+            };
             if r_new <= 1e-12 {
-                // Arc collapses — degenerate, treat as straight.
-                edges.push(OffsetEdge::Line { start: p1, end: p2 });
+                // The arc collapses to nothing. Fall back to the chord offset
+                // like a straight segment so corner resolution still has an
+                // edge to work with instead of a missing one.
+                let dir = Vector2::from_points(&p1, &p2).normalize().perp();
+                let off = Coordinate::new(dir.x() * distance, dir.y() * distance);
+                edges.push(OffsetEdge::Line {
+                    start: p1 + off,
+                    end: p2 + off,
+                });
                 continue;
             }
 
-            // Offset center: same direction from chord midpoint, scaled
-            // by the new radius.
-            let _new_perp_offset = d * (1.0 - (r_new * 4.0 * b.abs() / d - 1.0)) / (4.0 * b);
-            // Simpler: just scale the offset along the same perpendicular.
-            let center_offset = Coordinate::new(px * distance, py * distance);
-            let new_center = center + center_offset;
-
-            // Offset endpoints: where the offset circle meets the lines
-            // from the new center to the original endpoints (at the same
-            // angles).
-            let off_p1 = {
-                let dx = p1.x() - center.x();
-                let dy = p1.y() - center.y();
-                let len = (dx * dx + dy * dy).sqrt();
-                if len < 1e-12 {
-                    p1 + center_offset
-                } else {
-                    Coordinate::new(
-                        new_center.x() + dx / len * r_new,
-                        new_center.y() + dy / len * r_new,
-                    )
-                }
+            // Endpoints lie on the rays from the (unchanged) centre through
+            // the original endpoints, so the angular extent is preserved.
+            let on_ray = |p: Coordinate| {
+                let ang = arc.center.angle_to(&p);
+                Coordinate::new(
+                    arc.center.x() + r_new * ang.cos(),
+                    arc.center.y() + r_new * ang.sin(),
+                )
             };
-            let off_p2 = {
-                let dx = p2.x() - center.x();
-                let dy = p2.y() - center.y();
-                let len = (dx * dx + dy * dy).sqrt();
-                if len < 1e-12 {
-                    p2 + center_offset
-                } else {
-                    Coordinate::new(
-                        new_center.x() + dx / len * r_new,
-                        new_center.y() + dy / len * r_new,
-                    )
-                }
-            };
-
             edges.push(OffsetEdge::Arc {
-                start: off_p1,
-                end: off_p2,
-                center: new_center,
+                start: on_ray(p1),
+                end: on_ray(p2),
+                center: arc.center,
                 radius: r_new,
+                ccw,
             });
         }
     }
@@ -411,8 +372,8 @@ pub fn offset_polyline_with_bulges(
             OffsetEdge::Line { .. } => {
                 result_bulges.push(0.0);
             }
-            OffsetEdge::Arc { center, radius, .. } => {
-                result_bulges.push(bulge_from_arc(v1, v2, *center, *radius));
+            OffsetEdge::Arc { center, ccw, .. } => {
+                result_bulges.push(bulge_from_arc(v1, v2, *center, *ccw));
             }
         }
     }
@@ -740,24 +701,164 @@ mod tests {
         assert!(result.bulges.iter().all(|b| *b == 0.0));
     }
 
-    #[test]
-    fn bulge_offset_single_arc() {
-        // A semicircle (bulge = 1.0) offset outward should produce a
-        // larger semicircle.
-        let p1 = Coordinate::new(0.0, 0.0);
-        let p2 = Coordinate::new(10.0, 0.0);
-        let verts = vec![p1, p2];
-        let bulges = vec![1.0];
-        let result = offset_polyline_with_bulges(&verts, &bulges, false, 2.0).unwrap();
-        // The offset arc should have 2 vertices (start and end) and 1 bulge.
-        assert_eq!(result.vertices.len(), 2);
-        assert_eq!(result.bulges.len(), 1);
-        // The bulge should be close to 1.0 (semicircle offset outward
-        // is still a semicircle).
+    /// Offsets a single arc segment and checks the exact result: endpoints,
+    /// bulge, and that the arc is still concentric with the original.
+    fn check_arc(
+        verts: [Coordinate; 2],
+        bulge: f64,
+        distance: f64,
+        want: [Coordinate; 2],
+        want_bulge: f64,
+        want_radius: f64,
+    ) {
+        let r = offset_polyline_with_bulges(&verts, &[bulge], false, distance).unwrap();
+        assert_eq!(r.vertices.len(), 2);
         assert!(
-            (result.bulges[0].abs() - 1.0).abs() < 0.15,
-            "bulge = {}",
-            result.bulges[0]
+            coord_eq(&r.vertices[0], &want[0]),
+            "start {:?}",
+            r.vertices[0]
+        );
+        assert!(
+            coord_eq(&r.vertices[1], &want[1]),
+            "end {:?}",
+            r.vertices[1]
+        );
+        assert!(approx_eq(r.bulges[0], want_bulge), "bulge {}", r.bulges[0]);
+        let orig = crate::segment::bulge_to_arc(verts[0], verts[1], bulge).unwrap();
+        let got = crate::segment::bulge_to_arc(r.vertices[0], r.vertices[1], r.bulges[0]).unwrap();
+        assert!(
+            coord_eq(&got.center, &orig.center),
+            "centre {:?}",
+            got.center
+        );
+        assert!(approx_eq(got.radius, want_radius), "radius {}", got.radius);
+    }
+
+    #[test]
+    fn bulge_offset_semicircle_both_sides() {
+        let a = Coordinate::new(0.0, 0.0);
+        let b = Coordinate::new(10.0, 0.0);
+        // Left of travel is toward the centre of a CCW arc: radius 5 - 2.
+        check_arc(
+            [a, b],
+            1.0,
+            2.0,
+            [Coordinate::new(2.0, 0.0), Coordinate::new(8.0, 0.0)],
+            1.0,
+            3.0,
+        );
+        check_arc(
+            [a, b],
+            1.0,
+            -2.0,
+            [Coordinate::new(-2.0, 0.0), Coordinate::new(12.0, 0.0)],
+            1.0,
+            7.0,
+        );
+    }
+
+    #[test]
+    fn bulge_offset_major_arc_stays_major() {
+        // bulge 2: centre (5,-3.75), radius 6.25, sweep ~253.7 degrees.
+        let a = Coordinate::new(0.0, 0.0);
+        let b = Coordinate::new(10.0, 0.0);
+        check_arc(
+            [a, b],
+            2.0,
+            1.25,
+            [Coordinate::new(1.0, -0.75), Coordinate::new(9.0, -0.75)],
+            2.0,
+            5.0,
+        );
+        check_arc(
+            [a, b],
+            2.0,
+            -1.25,
+            [Coordinate::new(-1.0, 0.75), Coordinate::new(11.0, 0.75)],
+            2.0,
+            7.5,
+        );
+        // Clockwise major arc keeps its negative sign.
+        check_arc(
+            [a, b],
+            -2.0,
+            -1.25,
+            [Coordinate::new(1.0, 0.75), Coordinate::new(9.0, 0.75)],
+            -2.0,
+            5.0,
+        );
+    }
+
+    #[test]
+    fn bulge_offset_clockwise_arc() {
+        let a = Coordinate::new(0.0, 0.0);
+        let b = Coordinate::new(10.0, 0.0);
+        // Left of travel is away from the centre of a CW arc.
+        check_arc(
+            [a, b],
+            -1.0,
+            2.0,
+            [Coordinate::new(-2.0, 0.0), Coordinate::new(12.0, 0.0)],
+            -1.0,
+            7.0,
+        );
+        check_arc(
+            [a, b],
+            -1.0,
+            -2.0,
+            [Coordinate::new(2.0, 0.0), Coordinate::new(8.0, 0.0)],
+            -1.0,
+            3.0,
+        );
+    }
+
+    #[test]
+    fn bulge_offset_minor_arc() {
+        // bulge 0.5: centre (5,3.75), radius 6.25.
+        let a = Coordinate::new(0.0, 0.0);
+        let b = Coordinate::new(10.0, 0.0);
+        check_arc(
+            [a, b],
+            0.5,
+            1.25,
+            [Coordinate::new(1.0, 0.75), Coordinate::new(9.0, 0.75)],
+            0.5,
+            5.0,
+        );
+    }
+
+    #[test]
+    fn bulge_offset_collapsing_arc_becomes_offset_chord() {
+        let verts = [Coordinate::new(0.0, 0.0), Coordinate::new(10.0, 0.0)];
+        for d in [5.0, 6.0] {
+            let r = offset_polyline_with_bulges(&verts, &[1.0], false, d).unwrap();
+            assert_eq!(r.bulges, vec![0.0]);
+            assert!(coord_eq(&r.vertices[0], &Coordinate::new(0.0, d)));
+            assert!(coord_eq(&r.vertices[1], &Coordinate::new(10.0, d)));
+        }
+    }
+
+    #[test]
+    fn bulge_offset_line_then_arc() {
+        // Line along +x, then a clockwise quarter arc about (10,-10), r 10.
+        let verts = [
+            Coordinate::new(0.0, 0.0),
+            Coordinate::new(10.0, 0.0),
+            Coordinate::new(20.0, -10.0),
+        ];
+        let quarter = -(2.0_f64.sqrt() - 1.0);
+        let r = offset_polyline_with_bulges(&verts, &[0.0, quarter], false, 2.0).unwrap();
+        assert_eq!(r.vertices.len(), 3);
+        assert!(coord_eq(&r.vertices[0], &Coordinate::new(0.0, 2.0)));
+        // The line meets the arc tangentially, so the corner solve is
+        // ill-conditioned: allow sqrt(machine epsilon).
+        assert!((r.vertices[1].x() - 10.0).abs() < 1e-6 && (r.vertices[1].y() - 2.0).abs() < 1e-6);
+        assert!(coord_eq(&r.vertices[2], &Coordinate::new(22.0, -10.0)));
+        assert_eq!(r.bulges[0], 0.0);
+        assert!(
+            (r.bulges[1] - quarter).abs() < 1e-6,
+            "bulge {}",
+            r.bulges[1]
         );
     }
 
@@ -778,25 +879,6 @@ mod tests {
         assert!(result.bulges[1].abs() < 1e-6);
         // Third edge should retain a non-zero bulge.
         assert!(result.bulges[2].abs() > 0.01);
-    }
-
-    #[test]
-    fn bulge_offset_negative_bulge_preserves_direction() {
-        // A CW arc (negative bulge) should stay CW after offset.
-        let p1 = Coordinate::new(0.0, 0.0);
-        let p2 = Coordinate::new(10.0, 0.0);
-        let verts = vec![p1, p2];
-        let bulges = vec![-1.0];
-        let result = offset_polyline_with_bulges(&verts, &bulges, false, 2.0).unwrap();
-        assert_eq!(result.bulges.len(), 1);
-        // Negative bulge offset inward should stay negative (or collapse).
-        if result.bulges[0].abs() > 1e-6 {
-            assert!(
-                result.bulges[0] < 0.0,
-                "expected negative bulge, got {}",
-                result.bulges[0]
-            );
-        }
     }
 
     #[test]
