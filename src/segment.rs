@@ -8,8 +8,8 @@
 //! methods (three point, tangent, centre/end, angle, radius) as functions that
 //! each reduce to a bulge, so a tool only ever stores one number per segment.
 //!
-//! The centre formula agrees with the independent derivation in
-//! `sdb_cmd::commands::trim_pick`; the tests re-derive it as a cross-check.
+//! The centre formula is the standard DXF one; the tests re-derive it and
+//! check hand-computed values as a cross-check.
 
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
@@ -28,9 +28,13 @@ const COINCIDENT: f64 = 1e-12;
 /// `|sweep| < 2*PI`; a full circle is not a polyline segment.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ArcSeg {
+    /// Centre of the circle the arc lies on.
     pub center: Coordinate,
+    /// Circle radius; always positive.
     pub radius: f64,
+    /// Angle of the arc's first point as seen from the centre, radians.
     pub start_angle: f64,
+    /// Signed angular extent, radians: positive is counter-clockwise.
     pub sweep: f64,
 }
 
@@ -59,13 +63,20 @@ impl ArcSeg {
 /// exact vertex positions back instead of recomputed ones.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum PolySeg {
+    /// A straight segment.
     Line {
+        /// First point.
         a: Coordinate,
+        /// Last point.
         b: Coordinate,
     },
+    /// A circular arc travelling from `a` to `b`.
     Arc {
+        /// First point (the arc's start).
         a: Coordinate,
+        /// Last point (the arc's end).
         b: Coordinate,
+        /// The circle and sweep through `a` and `b`.
         arc: ArcSeg,
     },
 }
@@ -80,7 +91,9 @@ pub enum PolySeg {
 /// through the midpoint for a semicircle (`b = 1`).
 pub fn bulge_to_arc(a: Coordinate, b: Coordinate, bulge: f64) -> Option<ArcSeg> {
     let chord = a.distance_to(&b);
-    if bulge.abs() < MIN_BULGE || chord < COINCIDENT {
+    // `!is_finite` also rejects NaN, which every comparison below would let
+    // through (NaN < x is false).
+    if !bulge.is_finite() || !chord.is_finite() || bulge.abs() < MIN_BULGE || chord < COINCIDENT {
         return None;
     }
     let off = (chord / 2.0) * (1.0 - bulge * bulge) / (2.0 * bulge);
@@ -105,6 +118,12 @@ pub fn arc_to_bulge(arc: &ArcSeg) -> f64 {
 /// The winding follows the order a -> mid -> b. `None` when the points are
 /// collinear or coincident, since no finite circle passes through them.
 pub fn bulge_from_three_points(a: Coordinate, mid: Coordinate, b: Coordinate) -> Option<f64> {
+    if ![a, mid, b]
+        .iter()
+        .all(|p| p.x().is_finite() && p.y().is_finite())
+    {
+        return None;
+    }
     let (u, v) = (mid - a, b - mid);
     let cross = u.x() * v.y() - u.y() * v.x();
     let scale = a.distance_to(&mid) * mid.distance_to(&b);
@@ -123,7 +142,7 @@ pub fn bulge_from_three_points(a: Coordinate, mid: Coordinate, b: Coordinate) ->
         a.x() + (cy * b2 - by * c2) / d,
         a.y() + (bx * c2 - cx * b2) / d,
     );
-    let sweep = directed_sweep(center.angle_to(&a), center.angle_to(&b), cross > 0.0);
+    let sweep = directed_sweep(center.angle_to(&a), center.angle_to(&b), cross > 0.0)?;
     Some((sweep / 4.0).tan())
 }
 
@@ -135,7 +154,8 @@ pub fn bulge_from_three_points(a: Coordinate, mid: Coordinate, b: Coordinate) ->
 /// (that would need a full circle). A tangent along the chord gives a straight
 /// segment, bulge 0.
 pub fn bulge_from_tangent(a: Coordinate, tangent_angle: f64, b: Coordinate) -> Option<f64> {
-    if a.distance_to(&b) < COINCIDENT {
+    let chord = a.distance_to(&b);
+    if !tangent_angle.is_finite() || !chord.is_finite() || chord < COINCIDENT {
         return None;
     }
     let d = wrap_pi(a.angle_to(&b) - tangent_angle);
@@ -148,9 +168,14 @@ pub fn bulge_from_tangent(a: Coordinate, tangent_angle: f64, b: Coordinate) -> O
 /// Bulge of the arc from `a` around `center` to the direction of `b`
 /// (AutoCAD's "CEnter" then end point).
 ///
-/// The radius is `|center a|`; `b` only fixes the end angle, so it need not
-/// lie on the circle. `ccw` picks the winding, which can mean the long way
-/// round. `None` when the radius is zero or the end angle equals the start.
+/// The radius is `|center a|`; `b` only fixes the end *direction* from the
+/// centre. The returned bulge is applied to the chord `a`->`b`, so if `b` is
+/// not on the circle the resulting arc keeps the sweep but not the centre.
+/// Callers that need the centre preserved must project `b` onto the circle
+/// first (the polyline tool passes the raw click, as AutoCAD's CEnter does,
+/// so this function deliberately does not reject off-circle ends). `ccw` picks
+/// the winding, which can mean the long way round. `None` when the radius is
+/// zero or the end angle equals the start.
 pub fn bulge_from_center_end(
     a: Coordinate,
     center: Coordinate,
@@ -160,10 +185,7 @@ pub fn bulge_from_center_end(
     if center.distance_to(&a) < COINCIDENT || center.distance_to(&b) < COINCIDENT {
         return None;
     }
-    let sweep = directed_sweep(center.angle_to(&a), center.angle_to(&b), ccw);
-    if sweep.abs() < 1e-9 {
-        return None;
-    }
+    let sweep = directed_sweep(center.angle_to(&a), center.angle_to(&b), ccw)?;
     Some((sweep / 4.0).tan())
 }
 
@@ -171,7 +193,9 @@ pub fn bulge_from_center_end(
 ///
 /// `None` for a zero angle, a full turn or more, or a zero-length chord.
 pub fn bulge_from_angle(a: Coordinate, b: Coordinate, included_angle: f64) -> Option<f64> {
-    if a.distance_to(&b) < COINCIDENT
+    if !included_angle.is_finite()
+        || !a.distance_to(&b).is_finite()
+        || a.distance_to(&b) < COINCIDENT
         || included_angle.abs() < MIN_BULGE
         || included_angle.abs() >= TAU - 1e-9
     {
@@ -194,7 +218,12 @@ pub fn bulge_from_radius(
     major: bool,
 ) -> Option<f64> {
     let chord = a.distance_to(&b);
-    if chord < COINCIDENT || radius <= 0.0 || radius < chord / 2.0 - 1e-9 {
+    if !chord.is_finite()
+        || !radius.is_finite()
+        || chord < COINCIDENT
+        || radius <= 0.0
+        || radius < chord / 2.0 - 1e-9
+    {
         return None;
     }
     let minor = 2.0 * (chord / (2.0 * radius)).min(1.0).asin();
@@ -345,13 +374,17 @@ fn wrap_pi(angle: f64) -> f64 {
 }
 
 /// Signed sweep from `start` to `end` going the given way round:
-/// `[0, 2*PI)` counter-clockwise, `(-2*PI, 0]` clockwise.
-fn directed_sweep(start: f64, end: f64, ccw: bool) -> f64 {
-    if ccw {
+/// `[0, 2*PI)` counter-clockwise, `(-2*PI, 0]` clockwise. `None` for a
+/// non-finite angle, a sweep that is (within 1e-9) zero, or one that rounds up
+/// to a full turn: `rem_euclid` can return exactly `TAU` for a tiny negative
+/// input, and `tan(TAU/4)` is ~1e16, an arc no one drew.
+fn directed_sweep(start: f64, end: f64, ccw: bool) -> Option<f64> {
+    let sweep = if ccw {
         (end - start).rem_euclid(TAU)
     } else {
         -(start - end).rem_euclid(TAU)
-    }
+    };
+    (sweep.is_finite() && sweep.abs() >= 1e-9 && sweep.abs() < TAU - 1e-9).then_some(sweep)
 }
 
 #[cfg(test)]
@@ -394,18 +427,22 @@ mod tests {
     }
 
     #[test]
-    fn agrees_with_trim_pick_centre_formula() {
-        // The independent formula used by sdb_cmd's trim_pick.
-        let (a, b, bulge) = (c(1.0, 2.0), c(5.0, -1.0), -0.7);
-        let chord = a.distance_to(&b);
-        let off = (chord / 2.0) * (1.0 - bulge * bulge) / (2.0 * bulge);
-        let (nx, ny) = (-(b.y() - a.y()) / chord, (b.x() - a.x()) / chord);
-        let mid = a.lerp(&b, 0.5);
-        let center = c(mid.x() + nx * off, mid.y() + ny * off);
-        let arc = bulge_to_arc(a, b, bulge).unwrap();
-        assert!(close(arc.center, center));
-        assert!((arc.radius - center.distance_to(&a)).abs() < 1e-9);
-        assert!((arc.start_angle - center.angle_to(&a)).abs() < 1e-9);
+    fn bulge_centre_and_radius_match_hand_values() {
+        // Chord (0,0)-(2,0): bulge 0.5 puts the centre 0.75 up the left
+        // normal and gives radius 1.25 (3-4-5 triangle with half chord 1).
+        let (a, b) = (c(0.0, 0.0), c(2.0, 0.0));
+        let ccw = bulge_to_arc(a, b, 0.5).unwrap();
+        assert!(close(ccw.center, c(1.0, 0.75)));
+        assert!((ccw.radius - 1.25).abs() < 1e-9);
+        assert!((ccw.start_angle - (-0.75_f64).atan2(-1.0)).abs() < 1e-9);
+        // The negative bulge mirrors it below the chord.
+        let cw = bulge_to_arc(a, b, -0.5).unwrap();
+        assert!(close(cw.center, c(1.0, -0.75)));
+        assert!((cw.sweep + ccw.sweep).abs() < 1e-9);
+        // Bulge above 1 is a major arc: centre on the far side of the chord.
+        let major = bulge_to_arc(a, b, 2.0).unwrap();
+        assert!(close(major.center, c(1.0, -0.75)));
+        assert!((major.radius - 1.25).abs() < 1e-9);
     }
 
     #[test]
@@ -423,6 +460,65 @@ mod tests {
         // Opposite winding gives the opposite sign.
         let rev = bulge_from_three_points(b, mid, a).unwrap();
         assert!((rev + bulge).abs() < 1e-9);
+    }
+
+    #[test]
+    fn major_arc_three_point_has_large_bulge() {
+        // a -> (0,5) -> (0,-5) on a r=5 circle sweeps 270 degrees ccw.
+        let (a, mid, b) = (c(5.0, 0.0), c(0.0, 5.0), c(0.0, -5.0));
+        let bulge = bulge_from_three_points(a, mid, b).unwrap();
+        assert!((bulge - (3.0 * PI / 8.0).tan()).abs() < 1e-9);
+        assert!(bulge > 1.0);
+        let arc = bulge_to_arc(a, b, bulge).unwrap();
+        assert!(close(arc.center, c(0.0, 0.0)));
+        assert!((arc.sweep - 1.5 * PI).abs() < 1e-9);
+    }
+
+    #[test]
+    fn tangent_along_chord_is_straight_and_away_is_none() {
+        let (a, b) = (c(0.0, 0.0), c(3.0, 0.0));
+        assert_eq!(bulge_from_tangent(a, 0.0, b), Some(0.0));
+        assert!(bulge_from_tangent(a, PI, b).is_none());
+        assert!(bulge_from_tangent(a, 0.3, a).is_none());
+    }
+
+    #[test]
+    fn center_end_off_circle_end_keeps_sweep_not_centre() {
+        // b is 5 from the centre but a is 2: only b's direction is used.
+        let (center, a, b) = (c(0.0, 0.0), c(2.0, 0.0), c(0.0, 5.0));
+        let bulge = bulge_from_center_end(a, center, b, true).unwrap();
+        assert!((bulge - (PI / 8.0).tan()).abs() < 1e-9);
+        let arc = bulge_to_arc(a, b, bulge).unwrap();
+        assert!((arc.sweep - FRAC_PI_2).abs() < 1e-9);
+        assert!(!close(arc.center, center), "documented: centre is not kept");
+    }
+
+    #[test]
+    fn nearly_full_turn_sweeps_are_rejected() {
+        // atan2 of a tiny negative y is a tiny negative angle, so a ccw sweep
+        // from angle 0 rem_euclids to exactly TAU.
+        let (center, a) = (c(0.0, 0.0), c(1.0, 0.0));
+        assert!(bulge_from_center_end(a, center, c(1.0, -1e-17), true).is_none());
+        assert!(bulge_from_center_end(a, center, c(1.0, 1e-17), false).is_none());
+        assert!(bulge_from_angle(a, c(2.0, 0.0), TAU).is_none());
+    }
+
+    #[test]
+    fn non_finite_inputs_give_none() {
+        let (a, b) = (c(0.0, 0.0), c(2.0, 0.0));
+        let nan = f64::NAN;
+        let inf = f64::INFINITY;
+        assert!(bulge_to_arc(a, b, nan).is_none());
+        assert!(bulge_to_arc(a, b, inf).is_none());
+        assert!(bulge_to_arc(a, c(nan, 0.0), 0.5).is_none());
+        assert!(bulge_from_three_points(a, c(1.0, nan), b).is_none());
+        assert!(bulge_from_tangent(a, nan, b).is_none());
+        assert!(bulge_from_tangent(a, 0.0, c(inf, 0.0)).is_none());
+        assert!(bulge_from_center_end(a, c(1.0, 1.0), c(nan, 0.0), true).is_none());
+        assert!(bulge_from_angle(a, b, nan).is_none());
+        assert!(bulge_from_radius(a, b, nan, true, false).is_none());
+        assert!(bulge_from_radius(a, b, inf, true, false).is_none());
+        assert!(bulge_from_radius(a, c(nan, 0.0), 1.0, true, false).is_none());
     }
 
     #[test]
