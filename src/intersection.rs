@@ -50,7 +50,7 @@ pub fn segment_segment(
     }
     let t = ((p3.x() - p1.x()) * d2y - (p3.y() - p1.y()) * d2x) / denom;
     let u = ((p3.x() - p1.x()) * d1y - (p3.y() - p1.y()) * d1x) / denom;
-    if t >= -1e-10 && t <= 1.0 + 1e-10 && u >= -1e-10 && u <= 1.0 + 1e-10 {
+    if (-1e-10..=1.0 + 1e-10).contains(&t) && (-1e-10..=1.0 + 1e-10).contains(&u) {
         Some(Coordinate::new(p1.x() + t * d1x, p1.y() + t * d1y))
     } else {
         None

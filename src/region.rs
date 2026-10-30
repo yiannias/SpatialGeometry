@@ -511,12 +511,12 @@ impl VertexClusterer {
     fn finalize(mut self) -> (Vec<usize>, Vec<Coordinate>) {
         let n = self.points.len();
         let mut roots = vec![0usize; n];
-        for i in 0..n {
-            roots[i] = self.find(i);
+        for (i, root) in roots.iter_mut().enumerate() {
+            *root = self.find(i);
         }
         let mut sums: HashMap<usize, (f64, f64, usize)> = HashMap::new();
-        for i in 0..n {
-            let e = sums.entry(roots[i]).or_insert((0.0, 0.0, 0));
+        for (i, &root) in roots.iter().enumerate() {
+            let e = sums.entry(root).or_insert((0.0, 0.0, 0));
             e.0 += self.points[i].x();
             e.1 += self.points[i].y();
             e.2 += 1;

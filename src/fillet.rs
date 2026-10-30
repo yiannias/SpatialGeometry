@@ -182,6 +182,8 @@ pub fn fillet_lines(
 /// line `a`, `dist_b` along line `b`), measured from the corner along each
 /// line's pick-side direction. No arc -- the caller connects `trim_a` to
 /// `trim_b` with a new straight segment.
+// Public API: eight geometric inputs (two lines, two picks, two distances) are inherent.
+#[allow(clippy::too_many_arguments)]
 pub fn chamfer_lines(
     a1: Coordinate,
     a2: Coordinate,
