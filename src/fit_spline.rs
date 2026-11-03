@@ -9,6 +9,7 @@ use crate::{
 
 mod offset;
 pub use offset::OffsetFit;
+mod intersections;
 mod queries;
 
 /// Interior through-points of one polyline segment; endpoints belong to its vertices.

@@ -215,3 +215,20 @@ fn degenerate_closed_spline_topologies_return_errors_without_panicking() {
             .is_err()
     );
 }
+
+#[test]
+fn spline_pair_intersections_are_bounded_and_coincident_curves_do_not_explode() {
+    let a = FitSpline::interpolate(&[p(0., 0.), p(1., 1.), p(2., 0.)], None, None, false).unwrap();
+    let b = FitSpline::interpolate(&[p(0., 1.), p(1., 0.), p(2., 1.)], None, None, false).unwrap();
+    let hits = a.intersections(&b, 1e-6).unwrap();
+    assert_eq!(hits.len(), 2);
+    for hit in hits {
+        assert!(a.nearest(hit, 1e-7).unwrap().distance_to(&hit) < 2e-6);
+        assert!(b.nearest(hit, 1e-7).unwrap().distance_to(&hit) < 2e-6);
+    }
+    assert_eq!(a.intersections(&a, 1e-6).unwrap().len(), 2);
+    let tangent = FitSpline::interpolate(&[p(-1., 1.), p(3., 1.)], None, None, false).unwrap();
+    let hits = a.intersections(&tangent, 1e-6).unwrap();
+    assert_eq!(hits.len(), 1);
+    assert!(hits[0].distance_to(&p(1., 1.)) < 2e-6);
+}
