@@ -9,6 +9,7 @@ pub mod bezier;
 pub mod coordinate;
 pub mod distance;
 pub mod fillet;
+pub mod fit_spline;
 pub mod intersection;
 pub mod math;
 pub mod offset;
