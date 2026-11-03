@@ -238,10 +238,24 @@ pub fn extend_line_multi(
     pick: Coordinate,
     boundaries: &[Boundary],
 ) -> Option<(Coordinate, Coordinate)> {
-    let extend_start = pick.distance_to(&start) < pick.distance_to(&end);
-    let ts: Vec<f64> = boundaries
+    let intersections = boundaries
         .iter()
-        .flat_map(|b| line_boundary_intersections(start, end, b))
+        .flat_map(|b| line_boundary_intersections(start, end, b));
+    extend_line_multi_at_intersections(start, end, pick, intersections)
+}
+
+/// The same operation with already evaluated cutting intersections. This
+/// additive route lets true splines supply cuts without changing Boundary
+/// or reimplementing the trim/extend selection algorithm in an application.
+pub fn extend_line_multi_at_intersections(
+    start: Coordinate,
+    end: Coordinate,
+    pick: Coordinate,
+    intersections: impl IntoIterator<Item = Coordinate>,
+) -> Option<(Coordinate, Coordinate)> {
+    let extend_start = pick.distance_to(&start) < pick.distance_to(&end);
+    let ts: Vec<f64> = intersections
+        .into_iter()
         .map(|p| t_along(&p, &start, &end))
         .collect();
     if extend_start {
@@ -351,6 +365,24 @@ pub fn extend_arc_multi(
     pick: Coordinate,
     boundaries: &[Boundary],
 ) -> Option<(f64, f64)> {
+    let intersections = boundaries
+        .iter()
+        .flat_map(|b| circle_boundary_intersections_raw(center, radius, b));
+    extend_arc_multi_at_intersections(center, radius, start, end, is_ccw, pick, intersections)
+}
+
+/// The same operation with already evaluated cutting intersections. This
+/// additive route lets true splines supply cuts without changing Boundary
+/// or reimplementing the trim/extend selection algorithm in an application.
+pub fn extend_arc_multi_at_intersections(
+    center: Coordinate,
+    radius: f64,
+    start: f64,
+    end: f64,
+    is_ccw: bool,
+    pick: Coordinate,
+    intersections: impl IntoIterator<Item = Coordinate>,
+) -> Option<(f64, f64)> {
     let arc_len = angle_diff_ccw(start, end, is_ccw);
     let two_pi = std::f64::consts::TAU;
     if arc_len < 1e-9 || arc_len > two_pi - 1e-9 {
@@ -366,10 +398,7 @@ pub fn extend_arc_multi(
     );
     let extend_start = pick.distance_to(&start_pt) < pick.distance_to(&end_pt);
 
-    let candidates: Vec<Coordinate> = boundaries
-        .iter()
-        .flat_map(|b| circle_boundary_intersections_raw(center, radius, b))
-        .collect();
+    let candidates: Vec<Coordinate> = intersections.into_iter().collect();
     let gap_ts: Vec<f64> = candidates
         .iter()
         .map(|p| angle_diff_ccw(start, center.angle_to(p), is_ccw) / arc_len)

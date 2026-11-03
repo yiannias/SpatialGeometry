@@ -7,6 +7,10 @@ use crate::{
     segment::{PolySeg, polyline_segments},
 };
 
+mod offset;
+pub use offset::OffsetFit;
+mod queries;
+
 /// Interior through-points of one polyline segment; endpoints belong to its vertices.
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct SplineSegment {
@@ -23,6 +27,8 @@ pub enum FitError {
     Singular,
     /// Subdivision exhausted its budget; no approximation is returned as certified.
     Limit,
+    /// Offset topology cannot be repaired and certified within this fit model.
+    OffsetTopology,
 }
 impl std::fmt::Display for FitError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -30,6 +36,7 @@ impl std::fmt::Display for FitError {
             Self::InvalidInput => "Invalid spline fit points or segment data",
             Self::Singular => "Spline interpolation failed",
             Self::Limit => "Spline tolerance could not be reached within the geometry budget",
+            Self::OffsetTopology => "Spline offset would create an unresolved cusp or loop",
         })
     }
 }
@@ -115,6 +122,20 @@ impl FitSpline {
             .map(|p| p.x().abs().max(p.y().abs()))
             .fold(1.0, f64::max);
         let epsilon = (scale * f64::EPSILON * 8.).max(1e-12);
+        if closed {
+            let mut distinct = Vec::<Coordinate>::new();
+            for &p in points {
+                if distinct.iter().all(|q| q.distance_to(&p) > epsilon) {
+                    distinct.push(p);
+                    if distinct.len() == 3 {
+                        break;
+                    }
+                }
+            }
+            if distinct.len() < 3 {
+                return Err(FitError::InvalidInput);
+            }
+        }
         let h: Vec<f64> = (0..count)
             .map(|i| points[i].distance_to(&points[(i + 1) % n]))
             .collect();
@@ -252,9 +273,10 @@ impl FitSpline {
                 [b.p0.y(), b.p1.y(), b.p2.y(), b.p3.y()],
             ] {
                 let [p0, p1, p2, p3] = values;
-                let a = -p0 + 3. * p1 - 3. * p2 + p3;
-                let bb = 2. * (p0 - 2. * p1 + p2);
-                let c = p1 - p0;
+                let (q1, q2, q3) = (p1 - p0, p2 - p0, p3 - p0);
+                let a = 3. * q1 - 3. * q2 + q3;
+                let bb = 2. * (-2. * q1 + q2);
+                let c = q1;
                 if a.abs() <= f64::EPSILON * bb.abs().max(c.abs()).max(1.) {
                     if bb != 0. {
                         ts.push(-c / bb);
@@ -648,6 +670,9 @@ pub fn polyline_curve_segments(
     let mut result: Vec<_> = simple.iter().copied().map(CurveSegment::Simple).collect();
     if count == 0 || !(0..count).any(is_spline) {
         return Ok(result);
+    }
+    if n < 2 {
+        return Err(FitError::InvalidInput);
     }
     let periodic = closed && (0..count).all(is_spline);
     let first = if periodic || !closed {

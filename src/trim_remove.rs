@@ -53,9 +53,23 @@ pub fn trim_line_remove(
     pick: Coordinate,
     boundaries: &[Boundary],
 ) -> Option<LineTrim> {
-    let mut ts: Vec<f64> = boundaries
+    let intersections = boundaries
         .iter()
-        .flat_map(|b| line_boundary_intersections(start, end, b))
+        .flat_map(|b| line_boundary_intersections(start, end, b));
+    trim_line_remove_at_intersections(start, end, pick, intersections)
+}
+
+/// The same operation with already evaluated cutting intersections. This
+/// additive route lets true splines supply cuts without changing Boundary
+/// or reimplementing the trim/extend selection algorithm in an application.
+pub fn trim_line_remove_at_intersections(
+    start: Coordinate,
+    end: Coordinate,
+    pick: Coordinate,
+    intersections: impl IntoIterator<Item = Coordinate>,
+) -> Option<LineTrim> {
+    let mut ts: Vec<f64> = intersections
+        .into_iter()
         .map(|p| t_along(&p, &start, &end))
         .filter(|t| *t > 1e-9 && *t < 1.0 - 1e-9)
         .collect();
@@ -92,13 +106,29 @@ pub fn trim_arc_remove(
     pick: Coordinate,
     boundaries: &[Boundary],
 ) -> Option<ArcTrim> {
+    let intersections = boundaries
+        .iter()
+        .flat_map(|b| arc_boundary_intersections(center, radius, start, end, is_ccw, b));
+    trim_arc_remove_at_intersections(center, start, end, is_ccw, pick, intersections)
+}
+
+/// The same operation with already evaluated cutting intersections. This
+/// additive route lets true splines supply cuts without changing Boundary
+/// or reimplementing the trim/extend selection algorithm in an application.
+pub fn trim_arc_remove_at_intersections(
+    center: Coordinate,
+    start: f64,
+    end: f64,
+    is_ccw: bool,
+    pick: Coordinate,
+    intersections: impl IntoIterator<Item = Coordinate>,
+) -> Option<ArcTrim> {
     let arc_len = angle_diff_ccw(start, end, is_ccw);
     if arc_len < 1e-9 {
         return None;
     }
-    let mut ts: Vec<f64> = boundaries
-        .iter()
-        .flat_map(|b| arc_boundary_intersections(center, radius, start, end, is_ccw, b))
+    let mut ts: Vec<f64> = intersections
+        .into_iter()
         .map(|p| angle_diff_ccw(start, center.angle_to(&p), is_ccw) / arc_len)
         .filter(|t| *t > 1e-9 && *t < 1.0 - 1e-9)
         .collect();
@@ -142,9 +172,22 @@ pub fn trim_circle_remove(
     pick: Coordinate,
     boundaries: &[Boundary],
 ) -> Option<ArcTrim> {
-    let mut angs: Vec<f64> = boundaries
+    let intersections = boundaries
         .iter()
-        .flat_map(|b| circle_boundary_intersections_raw(center, radius, b))
+        .flat_map(|b| circle_boundary_intersections_raw(center, radius, b));
+    trim_circle_remove_at_intersections(center, pick, intersections)
+}
+
+/// The same operation with already evaluated cutting intersections. This
+/// additive route lets true splines supply cuts without changing Boundary
+/// or reimplementing the trim/extend selection algorithm in an application.
+pub fn trim_circle_remove_at_intersections(
+    center: Coordinate,
+    pick: Coordinate,
+    intersections: impl IntoIterator<Item = Coordinate>,
+) -> Option<ArcTrim> {
+    let mut angs: Vec<f64> = intersections
+        .into_iter()
         .map(|p| normalize_angle(center.angle_to(&p)))
         .collect();
     angs.sort_by(|a, b| a.partial_cmp(b).unwrap());

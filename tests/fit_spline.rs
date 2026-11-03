@@ -174,3 +174,44 @@ fn fit_bspline_representation_preserves_span_endpoints() {
         assert!(s.nearest(q, 1e-7).unwrap().distance_to(&q) < 1e-6);
     }
 }
+
+#[test]
+fn analytic_circle_tangent_and_perpendicular_queries_find_grazing_points() {
+    let s = FitSpline::interpolate(&[p(0., 0.), p(1., 1.), p(2., 0.)], None, None, false).unwrap();
+    let peak = p(1., 1.);
+    assert!(
+        s.perpendicular_points(p(1., 3.), 1e-8)
+            .unwrap()
+            .iter()
+            .any(|q| q.distance_to(&peak) < 1e-6)
+    );
+    assert!(
+        s.tangent_points(p(2., 1.), 1e-8)
+            .unwrap()
+            .iter()
+            .any(|q| q.distance_to(&peak) < 1e-6)
+    );
+    assert!(
+        s.circle_intersections(p(1., 2.), 1., 1e-8)
+            .unwrap()
+            .iter()
+            .any(|q| q.distance_to(&peak) < 1e-6)
+    );
+}
+
+#[test]
+fn degenerate_closed_spline_topologies_return_errors_without_panicking() {
+    assert!(
+        FitSpline::interpolate(
+            &[p(0., 0.), p(1., 0.), p(0., 0.), p(1., 0.)],
+            None,
+            None,
+            true
+        )
+        .is_err()
+    );
+    assert!(
+        polyline_curve_segments(&[p(0., 0.)], &[], &[Some(SplineSegment::default())], true)
+            .is_err()
+    );
+}
