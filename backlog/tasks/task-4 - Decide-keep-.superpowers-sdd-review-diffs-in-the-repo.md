@@ -5,6 +5,7 @@ status: To Do
 assignee:
   - '@chris'
 created_date: '2026-11-11T05:41:00Z'
+updated_date: '2026-11-11T05:41:00Z'
 labels:
   - chore
 dependencies: []
@@ -16,5 +17,5 @@ ordinal: 4000
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-Tracked review diffs from the 2026-10-29 polyline arc work are history, not live work (SDB's own sdd ledger is also history). Remove, or move out of the repo, once Chris agrees.
+Untracked review diffs under .superpowers/sdd (2026-10-29 polyline arc work) sit on disk. They are history, not live work. Delete them or leave them ignored once Chris agrees.
 <!-- SECTION:DESCRIPTION:END -->
