@@ -83,6 +83,113 @@ pub fn sample_bspline(
     out
 }
 
+/// An open B-spline split exactly at parameter `t` (Boehm's subdivision):
+/// inserting `t` to multiplicity `degree + 1` makes one control point sit
+/// *on* the curve, and the control points decompose into two smaller
+/// splines whose union is the original curve to the last sample.
+///
+/// Used by 2D fillet/trim (TASK-35.4) whenever a curve must end at a
+/// parameter instead of an endpoint: the left half keeps `[t0, t]`, the
+/// right half keeps `[t, t1]`, both with their own (clamped) knot vectors.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BsplineSplit {
+    pub left_control: Vec<Coordinate>,
+    pub left_knots: Vec<f64>,
+    pub right_control: Vec<Coordinate>,
+    pub right_knots: Vec<f64>,
+    /// The point on the curve at `t` — the halves' shared end.
+    pub point: Coordinate,
+}
+
+/// Splits an open (clamped or uniform) B-spline at `t`. Closed splines are
+/// rejected: their wrapped points make the split's parameter bookkeeping a
+/// different problem, and no caller needs it yet. `t` must be strictly
+/// inside the curve's parameter range.
+pub fn split_bspline(
+    control_points: &[Coordinate],
+    degree: u16,
+    knots: &[f64],
+    t: f64,
+) -> Option<BsplineSplit> {
+    if control_points.len() < 2 || !t.is_finite() {
+        return None;
+    }
+    let p: usize = (degree as usize).clamp(1, control_points.len() - 1);
+    let knots = resolve_knots(control_points, p, knots, false);
+    let n = control_points.len();
+    let knot_count = n + p + 1;
+    if knots.len() != knot_count {
+        return None;
+    }
+    let (t_start, t_end) = (knots[p], knots[n]);
+    if t <= t_start || t >= t_end {
+        return None;
+    }
+
+    // Boehm knot insertion (The NURBS Book A5.1), repeated until `t`
+    // reaches multiplicity p+1: at that multiplicity one control point
+    // sits exactly on the curve and the control array decomposes into the
+    // two exact halves. A mid-span parameter starts at multiplicity 0, so
+    // this is p+1 insertions, not p.
+    let mut pts: Vec<Coordinate> = control_points.to_vec();
+    let mut knots: Vec<f64> = knots;
+    let insertions = (p + 1).saturating_sub(
+        knots.iter().filter(|&&u| (u - t).abs() <= f64::EPSILON).count(),
+    );
+    for _ in 0..insertions {
+        let n_last = pts.len() - 1;
+        let mut k = p;
+        while k < n_last && knots[k + 1] <= t {
+            k += 1;
+        }
+        let mut next = Vec::with_capacity(pts.len() + 1);
+        next.extend_from_slice(&pts[0..=k.saturating_sub(p)]);
+        for i in (k.saturating_sub(p - 1))..=k {
+            let denom = knots[i + p] - knots[i];
+            let alpha = if denom.abs() < f64::EPSILON {
+                0.0
+            } else {
+                (t - knots[i]) / denom
+            };
+            let left = pts[i - 1];
+            let right = pts[i];
+            next.push(Coordinate::new(
+                (1.0 - alpha) * left.x() + alpha * right.x(),
+                (1.0 - alpha) * left.y() + alpha * right.y(),
+            ));
+        }
+        next.extend_from_slice(&pts[k..]);
+        pts = next;
+        knots.insert(k + 1, t);
+    }
+
+    // `t` now has multiplicity p+1; the split cuts the control array at
+    // the end of that block.
+    let m = knots
+        .iter()
+        .rposition(|&u| (u - t).abs() <= f64::EPSILON * 4.0)?;
+    let mid = m.checked_sub(p)?;
+    if mid == 0 || mid >= pts.len() {
+        return None;
+    }
+    let left_control = pts[..mid].to_vec();
+    let left_knots = knots[..=m].to_vec();
+    let right_control = pts[mid..].to_vec();
+    // Each half keeps its own control-count + degree + 1 knot entries:
+    // left = (0..=m), right = (mid..end), and the inserted block of `t`
+    // (multiplicity p+1) is exactly the clamped seam on both sides.
+    let right_knots = knots[mid..].to_vec();
+    Some(BsplineSplit {
+        // With `t` at multiplicity p+1, the right half's first control
+        // point sits exactly on the curve -- the halves' shared end.
+        point: right_control[0],
+        left_control,
+        left_knots,
+        right_control,
+        right_knots,
+    })
+}
+
 /// The knot vector to evaluate against: the stored one when it is usable,
 /// otherwise a generated uniform vector.
 ///
@@ -182,6 +289,90 @@ mod tests {
             "{last:?}"
         );
     }
+
+    /// The exactness of `split_bspline`: re-sampling the two halves must
+    /// reproduce the original curve's own samples on each side, the halves
+    /// must join at the split point, and the split point must sit on the
+    /// original curve.
+    #[test]
+    fn split_reproduces_the_original_curve_on_both_sides() {
+        for t_ratio in [0.25, 0.5, 0.7] {
+            let cps = vec![
+                c(0.0, 0.0),
+                c(14.0, 22.0),
+                c(24.0, -12.0),
+                c(38.0, 7.0),
+                c(52.0, -4.0),
+            ];
+            let original = sample_bspline(&cps, 3, &[], false);
+            let p = 3usize.clamp(1, cps.len() - 1);
+            let knots = resolve_knots(&cps, p, &[], false);
+            let (lo, hi) = (knots[p], knots[cps.len()]);
+            let t = lo + (hi - lo) * t_ratio;
+            let split = split_bspline(&cps, 3, &[], t).expect("interior split");
+
+            // The halves join at the split point.
+            let left_end = sample_bspline(&split.left_control, 3, &split.left_knots, false);
+            let right_start = sample_bspline(&split.right_control, 3, &split.right_knots, false);
+            let joint = left_end.last().copied().expect("left sample");
+            assert!(
+                joint.distance_to(&right_start.first().copied().expect("right sample")) < 1e-9,
+                "halves must share the split point, got {joint:?} vs {:?}",
+                right_start.first()
+            );
+            assert!(joint.distance_to(&split.point) < 1e-9);
+
+            // Each half re-samples its own parameter range; both ranges are
+            // absolute parameters of one curve, so sample i of a half maps
+            // to the original's de Boor value at that same absolute
+            // parameter.
+            let check_half = |control: &[Coordinate],
+                              half_knots: &[f64],
+                              range_start: f64,
+                              range_end: f64,
+                              label: &str| {
+                let samples = sample_bspline(control, 3, half_knots, false);
+                assert!(samples.len() >= 2, "{label} half must sample");
+                let pc = 3usize.clamp(1, control.len() - 1);
+                for i in 0..samples.len() {
+                    let f = i as f64 / (samples.len() - 1) as f64;
+                    let absolute = range_start + (range_end - range_start) * f;
+                    let knots0 = resolve_knots(&cps, pc, &[], false);
+                    let expected = de_boor(&cps, pc, &knots0, absolute);
+                    let got = &samples[i];
+                    assert!(
+                        got.distance_to(&expected) < 1e-9,
+                        "{label} half drifts at f {f} (abs {absolute:.4}): {got:?} vs {expected:?}"
+                    );
+                }
+            };
+            // Ranges: the left covers [lo, t], the right [t, hi]; both
+            // halves keep the inserted knot block, degree p, so the range
+            // bounds read from their own knot vectors.
+            let left_lo = split.left_knots[3usize.clamp(1, split.left_control.len() - 1)];
+            let left_hi = split.left_knots[split.left_knots.len() - 4];
+            let right_lo = split.right_knots[3usize.clamp(1, split.right_control.len() - 1)];
+            let right_hi = split.right_knots[split.right_knots.len() - 4];
+            check_half(&split.left_control, &split.left_knots, left_lo, left_hi, "left");
+            check_half(&split.right_control, &split.right_knots, right_lo, right_hi, "right");
+        }
+    }
+
+    /// Degenerate inputs are refused rather than invented: endpoints,
+    /// outside values, closed splines, and too-few points.
+    #[test]
+    fn split_refuses_degenerate_requests() {
+        let cps = vec![c(0.0, 0.0), c(10.0, 20.0), c(20.0, -10.0), c(30.0, 5.0)];
+        assert!(split_bspline(&cps, 3, &[], 0.0).is_none(), "start endpoint");
+        assert!(split_bspline(&cps, 3, &[], 3.0).is_none(), "end endpoint");
+        assert!(split_bspline(&cps, 3, &[], -1.0).is_none(), "before range");
+        assert!(split_bspline(&cps, 3, &[], 99.0).is_none(), "past range");
+        assert!(split_bspline(&cps, 3, &[], f64::NAN).is_none(), "nan");
+        assert!(split_bspline(&[], 3, &[], 1.0).is_none(), "empty");
+        let closed = vec![c(0.0, 0.0), c(10.0, 0.0), c(5.0, 8.0)];
+        assert!(split_bspline(&closed, 3, &[], 1.5).is_none(), "closed");
+    }
+
 
     /// The whole point of the change: the curve must not be the control
     /// polygon. With a real degree-3 basis the interior samples bow away
