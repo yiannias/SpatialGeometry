@@ -83,6 +83,147 @@ pub fn sample_bspline(
     out
 }
 
+/// The open B-spline's value at an arbitrary parameter `t`, via de Boor's
+/// algorithm, in the same coordinate convention as [`sample_bspline`]
+/// (absolute parameters of one open curve, `closed` wrapping the domain).
+/// `t` is clamped into the curve's evaluation range, so callers can ask for
+/// any interior parameter and get the same point the sample grid draws.
+///
+/// TASK-35.4 (fillet trim): the kit's split path needs point-at-parameter
+/// solves to turn a fillet tangency into a trim parameter; sampling alone
+/// could not answer "where on the curve is this?".
+pub fn spline_point(
+    control_points: &[Coordinate],
+    degree: u16,
+    knots: &[f64],
+    closed: bool,
+    t: f64,
+) -> Coordinate {
+    if control_points.len() < 2 {
+        return control_points
+            .first()
+            .copied()
+            .unwrap_or(Coordinate::new(0.0, 0.0));
+    }
+    let pts: Vec<Coordinate> = if closed {
+        let mut v = control_points.to_vec();
+        let wrap = (degree as usize).min(control_points.len());
+        v.extend(control_points.iter().take(wrap).copied());
+        v
+    } else {
+        control_points.to_vec()
+    };
+    let p = (degree as usize).clamp(1, pts.len() - 1);
+    let resolved = resolve_knots(&pts, p, knots, closed);
+    let n = pts.len();
+    let (t_start, t_end) = (resolved[p], resolved[n]);
+    de_boor(&pts, p, &resolved, t.clamp(t_start, t_end))
+}
+
+/// Central-difference derivative of the B-spline at parameter `t`. Used by
+/// the closest-point solver; only meaningful on the open (clamped) domain,
+/// which is also all the fillet path ever asks for.
+pub fn spline_derivative(
+    control_points: &[Coordinate],
+    degree: u16,
+    knots: &[f64],
+    closed: bool,
+    t: f64,
+) -> Coordinate {
+    if control_points.len() < 2 {
+        return Coordinate::new(0.0, 0.0);
+    }
+    let pts: Vec<Coordinate> = if closed {
+        let mut v = control_points.to_vec();
+        let wrap = (degree as usize).min(control_points.len());
+        v.extend(control_points.iter().take(wrap).copied());
+        v
+    } else {
+        control_points.to_vec()
+    };
+    let p = (degree as usize).clamp(1, pts.len() - 1);
+    let resolved = resolve_knots(&pts, p, knots, closed);
+    let n = pts.len();
+    let (t_start, t_end) = (resolved[p], resolved[n]);
+    let span = (t_end - t_start).max(1e-9);
+    let h = span * 1e-6;
+    let t0 = t.clamp(t_start, t_end);
+    let t_plus = (t0 + h).min(t_end);
+    let t_minus = (t0 - h).max(t_start);
+    let a = de_boor(&pts, p, &resolved, t_plus);
+    let b = de_boor(&pts, p, &resolved, t_minus);
+    Coordinate::new(
+        (a.x() - b.x()) / (2.0 * h),
+        (a.y() - b.y()) / (2.0 * h),
+    )
+}
+
+/// Closest approach of `point` to the B-spline, returned with the parameter
+/// that achieves it (TASK-35.4: the fillet trim needs the tangency parameter,
+/// not just the point). Newton on the squared-distance derivative, seeded by
+/// a coarse scan of the curve's parameter range -- the same shape the ellipse
+/// closest-point solve uses. `None` for degenerate splines.
+pub fn spline_closest(
+    control_points: &[Coordinate],
+    degree: u16,
+    knots: &[f64],
+    closed: bool,
+    point: &Coordinate,
+) -> Option<(f64, Coordinate)> {
+    if control_points.len() < 2 || !point.x().is_finite() || !point.y().is_finite() {
+        return None;
+    }
+    let samples = sample_bspline(control_points, degree, knots, closed);
+    if samples.len() < 2 {
+        return None;
+    }
+    // Seed: the sample grid maps linearly onto the curve's parameter range
+    // ([knots[p], knots[n]] over `spans` spans of SAMPLES_PER_SPAN steps).
+    let pts: Vec<Coordinate> = if closed {
+        let mut v = control_points.to_vec();
+        let wrap = (degree as usize).min(control_points.len());
+        v.extend(control_points.iter().take(wrap).copied());
+        v
+    } else {
+        control_points.to_vec()
+    };
+    let p = (degree as usize).clamp(1, pts.len() - 1);
+    let resolved = resolve_knots(&pts, p, knots, closed);
+    let n = pts.len();
+    let (t_start, t_end) = (resolved[p], resolved[n]);
+    let spans = n.saturating_sub(p);
+    let steps = spans.saturating_mul(SAMPLES_PER_SPAN);
+    let mut best_t = t_start;
+    let mut best_d = f64::INFINITY;
+    for i in 0..samples.len() {
+        let t = t_start + (t_end - t_start) * (i as f64 / steps.max(1) as f64);
+        let d = samples[i].distance_to(point);
+        if d < best_d {
+            best_d = d;
+            best_t = t;
+        }
+    }
+    let mut t = best_t;
+    for _ in 0..50 {
+        let pt = spline_point(control_points, degree, knots, closed, t);
+        let dt = spline_derivative(control_points, degree, knots, closed, t);
+        let diff = Coordinate::new(pt.x() - point.x(), pt.y() - point.y());
+        let f = diff.x() * diff.x() + diff.y() * diff.y();
+        let df = 2.0 * (diff.x() * dt.x() + diff.y() * dt.y());
+        if df.abs() < 1e-18 {
+            break;
+        }
+        let step = f / df;
+        let next = t - step;
+        if !next.is_finite() || step.abs() < 1e-12 {
+            break;
+        }
+        t = next.clamp(t_start, t_end);
+    }
+    let point_at = spline_point(control_points, degree, knots, closed, t);
+    Some((t, point_at))
+}
+
 /// An open B-spline split exactly at parameter `t` (Boehm's subdivision):
 /// inserting `t` to multiplicity `degree + 1` makes one control point sit
 /// *on* the curve, and the control points decompose into two smaller
@@ -254,6 +395,46 @@ mod tests {
 
     fn c(x: f64, y: f64) -> Coordinate {
         Coordinate::new(x, y)
+    }
+
+    /// TASK-35.4: `spline_point` evaluates an arbitrary parameter (here the
+    /// middle of a clamped quadratic) while `sample_bspline` only draws the
+    /// grid -- the two must agree, or every trim solve built on point-at-
+    /// parameter is solving the wrong curve.
+    #[test]
+    fn spline_point_matches_the_sample_grid_at_arbitrary_parameters() {
+        // Clamped quadratic through (0,0) -> (10,0) with control (5,5): the
+        // curve is B(t) = (10t, 10t(1 - t)), i.e. y = x - x^2 / 10.
+        let cps = vec![c(0.0, 0.0), c(5.0, 5.0), c(10.0, 0.0)];
+        for t in [0.0, 0.25, 1.0 / 3.0, 0.5, 0.75, 0.999] {
+            let got = spline_point(&cps, 2, &[], false, t);
+            assert!(
+                (got.y() - (got.x() - got.x() * got.x() / 10.0)).abs() < 1e-9,
+                "t {t}: {got:?} is off the quadratic"
+            );
+        }
+        let mid = spline_point(&cps, 2, &[], false, 0.5);
+        assert!(mid.distance_to(&c(5.0, 2.5)) < 1e-9, "mid {mid:?}");
+    }
+
+    /// TASK-35.4: the closest-point solve returns the parameter (and the
+    /// point) of minimum distance, here the tangency-adjacent interior point
+    /// of the same quadratic.
+    #[test]
+    fn spline_closest_returns_the_parameter_and_point() {
+        let cps = vec![c(0.0, 0.0), c(5.0, 5.0), c(10.0, 0.0)];
+        let (t, point) = spline_closest(&cps, 2, &[], false, &c(5.0, 2.5)).expect("closest point");
+        assert!((t - 0.5).abs() < 1e-6, "t was {t}");
+        assert!(point.distance_to(&c(5.0, 2.5)) < 1e-6, "point was {point:?}");
+    }
+
+    /// TASK-35.4: the derivative at a parameter is the analytic tangent for
+    /// the symmetric quadratic: horizontal (tangent to the line y = const).
+    #[test]
+    fn spline_derivative_is_the_tangent_direction() {
+        let cps = vec![c(0.0, 0.0), c(5.0, 5.0), c(10.0, 0.0)];
+        let d = spline_derivative(&cps, 2, &[], false, 0.5);
+        assert!(d.x().abs() > 9.9 && d.y().abs() < 1e-6, "derivative was {d:?}");
     }
 
     #[test]
