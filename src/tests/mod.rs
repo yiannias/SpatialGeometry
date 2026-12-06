@@ -1,6 +1,7 @@
 use crate::{Area, Bezier, Coordinate, Vector2};
 
 pub mod collinear;
+pub mod concentric;
 pub mod coordinate_ext;
 pub mod distance;
 pub mod fillet;
