@@ -16,6 +16,7 @@ pub mod offset;
 pub mod polygon;
 pub mod region;
 pub mod segment;
+pub mod simplify;
 pub mod snap;
 pub mod spline;
 pub mod transform;
@@ -37,6 +38,7 @@ pub use offset::{
     offset_polyline_vertices, offset_polyline_with_bulges,
 };
 pub use polygon::*;
+pub use simplify::simplify_polyline;
 pub use spline::{SAMPLES_PER_SPAN, sample_bspline};
 pub use transform::Transform2D;
 pub use trim::{

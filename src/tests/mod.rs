@@ -7,6 +7,7 @@ pub mod intersection;
 pub mod math;
 pub mod polygon;
 pub mod region;
+pub mod simplify;
 pub mod transform;
 pub mod trim;
 pub mod trim_remove;
