@@ -26,6 +26,7 @@ Look here before writing geometry in an app or another kit. The Kit Keeper exten
 | `intersection` | `line_line`, `segment_segment`, `line_circle`, `circle_circle`, `ray_circle` | Where lines, segments, and circles cross. |
 | `polygon` | `signed_area`, `centroid`, `winding`, `is_point_in_polygon`, `is_polygon_convex` | Polygon area, direction, and point tests. |
 | `simplify` | `simplify_polyline` | Ramer-Douglas-Peucker on an open or closed run of points: drops points within a tolerance, keeps an open run's ends, keeps a closed run closed (tidying a freehand stroke to its corners). |
+| `collinear` | `collinear_groups`, `CollinearGroup` | Straight segments on one line (within a tolerance) that overlap, touch, or leave a gap up to the tolerance, grouped with the two ends of their union (Overkill). |
 | `region` | `find_region_at_point`, `find_region_from_selection`, `Region` | The closed boundary around a click or a selection, for the FILL tool. |
 
 ### Curves

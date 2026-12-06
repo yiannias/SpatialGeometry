@@ -6,6 +6,7 @@
 pub mod angle_snap;
 pub mod area;
 pub mod bezier;
+pub mod collinear;
 pub mod coordinate;
 pub mod distance;
 pub mod fillet;
@@ -29,6 +30,7 @@ pub use intersection::*;
 pub use angle_snap::{angular_distance, soft_snap_angle};
 pub use area::Area;
 pub use bezier::{Bezier, BezierCubic};
+pub use collinear::{CollinearGroup, collinear_groups};
 pub use coordinate::Coordinate;
 pub use distance::*;
 pub use fillet::{ChamferResult, FilletResult, chamfer_lines, fillet_lines};
