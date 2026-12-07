@@ -12,6 +12,7 @@ pub mod coordinate;
 pub mod distance;
 pub mod fillet;
 pub mod fit_spline;
+mod grouping;
 pub mod intersection;
 pub mod math;
 pub mod offset;

@@ -42,37 +42,10 @@ pub struct ArcGroup {
 /// Checks every pair, so it suits the selections a clean-up command works on.
 pub fn concentric_arc_groups(arcs: &[ArcSeg], tol: f64) -> Vec<ArcGroup> {
     let tol = if tol > 0.0 { tol } else { 0.0 };
-    let n = arcs.len();
-    let mut parent: Vec<usize> = (0..n).collect();
-    for i in 0..n {
-        for j in (i + 1)..n {
-            if joins(&arcs[i], &arcs[j], tol) {
-                let (a, b) = (root(&mut parent, i), root(&mut parent, j));
-                if a != b {
-                    parent[a.max(b)] = a.min(b);
-                }
-            }
-        }
-    }
-
-    let mut by_root: Vec<Vec<usize>> = vec![Vec::new(); n];
-    for i in 0..n {
-        let r = root(&mut parent, i);
-        by_root[r].push(i);
-    }
-    by_root
+    crate::grouping::group_by_join(arcs.len(), |i, j| joins(&arcs[i], &arcs[j], tol))
         .into_iter()
-        .filter(|members| members.len() >= 2)
         .map(|members| union(arcs, members, tol))
         .collect()
-}
-
-fn root(parent: &mut [usize], mut i: usize) -> usize {
-    while parent[i] != i {
-        parent[i] = parent[parent[i]];
-        i = parent[i];
-    }
-    i
 }
 
 /// An arc's span as a counter-clockwise (start in `[0, 2π)`, extent in

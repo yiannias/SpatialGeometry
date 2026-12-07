@@ -32,27 +32,8 @@ pub struct CollinearGroup {
 /// (thousands of segments), not whole drawings at once.
 pub fn collinear_groups(segments: &[(Coordinate, Coordinate)], tol: f64) -> Vec<CollinearGroup> {
     let tol = if tol > 0.0 { tol } else { 0.0 };
-    let n = segments.len();
-    let mut parent: Vec<usize> = (0..n).collect();
-    for i in 0..n {
-        for j in (i + 1)..n {
-            if joins(segments[i], segments[j], tol) {
-                let (a, b) = (root(&mut parent, i), root(&mut parent, j));
-                if a != b {
-                    parent[a.max(b)] = a.min(b);
-                }
-            }
-        }
-    }
-
-    let mut by_root: Vec<Vec<usize>> = vec![Vec::new(); n];
-    for i in 0..n {
-        let r = root(&mut parent, i);
-        by_root[r].push(i);
-    }
-    by_root
+    crate::grouping::group_by_join(segments.len(), |i, j| joins(segments[i], segments[j], tol))
         .into_iter()
-        .filter(|members| members.len() >= 2)
         .map(|members| {
             let (start, end) = union_ends(segments, &members);
             CollinearGroup {
@@ -62,14 +43,6 @@ pub fn collinear_groups(segments: &[(Coordinate, Coordinate)], tol: f64) -> Vec<
             }
         })
         .collect()
-}
-
-fn root(parent: &mut [usize], mut i: usize) -> usize {
-    while parent[i] != i {
-        parent[i] = parent[parent[i]];
-        i = parent[i];
-    }
-    i
 }
 
 fn length((a, b): (Coordinate, Coordinate)) -> f64 {
