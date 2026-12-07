@@ -28,6 +28,7 @@ Look here before writing geometry in an app or another kit. The Kit Keeper exten
 | `simplify` | `simplify_polyline` | Ramer-Douglas-Peucker on an open or closed run of points: drops points within a tolerance, keeps an open run's ends, keeps a closed run closed (tidying a freehand stroke to its corners). |
 | `collinear` | `collinear_groups`, `CollinearGroup` | Straight segments on one line (within a tolerance) that overlap, touch, or leave a gap up to the tolerance, grouped with the two ends of their union (Overkill). |
 | `concentric` | `concentric_arc_groups`, `ArcGroup` | The arc twin of `collinear`: arcs on one circle (centres and radii within a tolerance) whose spans overlap, touch, or leave a gap up to the tolerance along the arc, grouped with their union's counter-clockwise span or a full-circle flag (Overkill). |
+| `plane` | `PlaneFrame` (`origin`, unit `x_axis` and `y_axis`; `z_axis`, `normal`, `to_affine3`, `is_flat_on_z0`; `from_three_points`, `from_origin_normal`, `from_axes`, `WORLD_XY`) | A construction plane's frame in 3D, right-handed and Z-up. Constructors return `None` for degenerate input (points in a line, a zero normal, a non-finite value). `is_flat_on_z0` is a predicate, not a 2D frame: an app that draws only on Z = 0 applies its own rule. |
 | `region` | `find_region_at_point`, `find_region_from_selection`, `Region` | The closed boundary around a click or a selection, for the FILL tool. |
 
 ### Curves

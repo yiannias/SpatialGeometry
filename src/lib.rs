@@ -16,6 +16,7 @@ mod grouping;
 pub mod intersection;
 pub mod math;
 pub mod offset;
+pub mod plane;
 pub mod polygon;
 pub mod region;
 pub mod segment;
@@ -42,6 +43,7 @@ pub use offset::{
     OffsetPolylineResult, offset_arc, offset_circle, offset_construction_line, offset_line,
     offset_polyline_vertices, offset_polyline_with_bulges,
 };
+pub use plane::PlaneFrame;
 pub use polygon::*;
 pub use simplify::simplify_polyline;
 pub use spline::{SAMPLES_PER_SPAN, sample_bspline};
