@@ -274,10 +274,8 @@ mod tests {
         let a = break_line(c(10.0, 10.0), c(10.0, 110.0), 2.0);
         let b = break_line(c(10.0, 10.0), c(10.0, 110.0), 2.0);
         assert_eq!(a, b);
-        assert!(
-            a.iter()
-                .all(|p| (p.x() - 10.0).abs() > 1.0 || (p.x() - 10.0).abs() < 1e-9)
-        );
+        // Teeth sit 2 either side of the vertical line at x = 10.
+        assert!(a.iter().all(|p| (p.x() - 10.0).abs() <= 2.0 + 1e-9));
         assert!(close(a[0], c(10.0, 10.0)));
         assert!(close(*a.last().unwrap(), c(10.0, 110.0)));
     }
