@@ -23,6 +23,7 @@ pub mod segment;
 pub mod simplify;
 pub mod snap;
 pub mod spline;
+pub mod symbols;
 pub mod transform;
 pub mod trim;
 pub mod trim_remove;
