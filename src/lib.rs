@@ -47,7 +47,7 @@ pub use offset::{
 pub use plane::PlaneFrame;
 pub use polygon::*;
 pub use simplify::simplify_polyline;
-pub use spline::{SAMPLES_PER_SPAN, sample_bspline};
+pub use spline::{SAMPLES_PER_SPAN, sample_bspline, sample_nurbs};
 pub use transform::Transform2D;
 pub use trim::{
     Boundary, angle_in_arc_range, arc_boundary_intersections, circle_boundary_intersections_raw,

@@ -42,19 +42,59 @@ pub fn sample_bspline(
     knots: &[f64],
     closed: bool,
 ) -> Vec<Coordinate> {
+    sample_grid(control_points, None, degree, knots, closed)
+}
+
+/// Samples a rational (weighted) B-spline, also called a NURBS curve, into a
+/// polyline on the same grid as [`sample_bspline`]. A weight above 1 pulls
+/// the curve toward its control point, and a weight below 1 pushes it away.
+/// Equal weights give the same curve as `sample_bspline`.
+///
+/// `weights` must have one entry per control point. If the lengths differ,
+/// or any weight is zero, negative or not a finite number, the weights are
+/// ignored and the result is exactly `sample_bspline(...)`. `closed` wraps
+/// the weights the same way it wraps the points. Degree 1 is the control
+/// polygon whatever the weights, as it is for `sample_bspline`.
+pub fn sample_nurbs(
+    control_points: &[Coordinate],
+    degree: u16,
+    knots: &[f64],
+    weights: &[f64],
+    closed: bool,
+) -> Vec<Coordinate> {
+    let usable = weights.len() == control_points.len()
+        && weights.iter().all(|w| w.is_finite() && *w > 0.0);
+    sample_grid(control_points, usable.then_some(weights), degree, knots, closed)
+}
+
+/// The shared sampler behind `sample_bspline` and `sample_nurbs`. With
+/// `weights` set, each sample is evaluated as de Boor on the weighted points
+/// divided by de Boor on the weights, which is the rational curve.
+fn sample_grid(
+    control_points: &[Coordinate],
+    weights: Option<&[f64]>,
+    degree: u16,
+    knots: &[f64],
+    closed: bool,
+) -> Vec<Coordinate> {
     if control_points.len() < 2 {
         return control_points.to_vec();
     }
 
     // A closed curve needs `degree` wrapped points to come back round; an
-    // open one is evaluated as-is.
-    let pts: Vec<Coordinate> = if closed {
+    // open one is evaluated as-is. Weights wrap in step with the points.
+    let wrap = (degree as usize).min(control_points.len());
+    let (pts, wts): (Vec<Coordinate>, Option<Vec<f64>>) = if closed {
         let mut v = control_points.to_vec();
-        let wrap = (degree as usize).min(control_points.len());
         v.extend(control_points.iter().take(wrap).copied());
-        v
+        let w = weights.map(|w| {
+            let mut wv = w.to_vec();
+            wv.extend(w.iter().take(wrap).copied());
+            wv
+        });
+        (v, w)
     } else {
-        control_points.to_vec()
+        (control_points.to_vec(), weights.map(|w| w.to_vec()))
     };
 
     // Degree can't exceed one less than the control-point count, or there
@@ -75,10 +115,30 @@ pub fn sample_bspline(
     let spans = n - p;
     let steps = spans * SAMPLES_PER_SPAN;
 
+    // Rational case: the weighted points and the bare weights, each run
+    // through de Boor once. Their quotient is the point on the NURBS curve.
+    let rational = wts.map(|w| {
+        let weighted: Vec<Coordinate> = pts
+            .iter()
+            .zip(&w)
+            .map(|(q, &wi)| Coordinate::new(q.x() * wi, q.y() * wi))
+            .collect();
+        let bare: Vec<Coordinate> = w.iter().map(|&wi| Coordinate::new(wi, 0.0)).collect();
+        (weighted, bare)
+    });
+    let eval = |t: f64| match &rational {
+        None => de_boor(&pts, p, &knots, t),
+        Some((weighted, bare)) => {
+            let num = de_boor(weighted, p, &knots, t);
+            let den = de_boor(bare, p, &knots, t).x();
+            Coordinate::new(num.x() / den, num.y() / den)
+        }
+    };
+
     let mut out = Vec::with_capacity(steps + 1);
     for i in 0..=steps {
         let t = t_start + (t_end - t_start) * (i as f64 / steps as f64);
-        out.push(de_boor(&pts, p, &knots, t.min(t_end)));
+        out.push(eval(t.min(t_end)));
     }
     out
 }
@@ -629,5 +689,125 @@ mod tests {
         assert!(out.len() > 4);
         let first = out.first().unwrap();
         assert!((first.x()).abs() < 1e-9 && (first.y()).abs() < 1e-9);
+    }
+
+    fn max_radius_error(samples: &[Coordinate]) -> f64 {
+        samples
+            .iter()
+            .map(|s| ((s.x() * s.x() + s.y() * s.y()).sqrt() - 1.0).abs())
+            .fold(0.0, f64::max)
+    }
+
+    /// Weighted quarter circle: one rational quadratic arc is exact, so every
+    /// sample sits on the unit circle and the middle lands on the 45 degree point.
+    #[test]
+    fn nurbs_quarter_circle_stays_on_the_unit_circle() {
+        use std::f64::consts::FRAC_1_SQRT_2;
+        let cps = vec![c(1.0, 0.0), c(1.0, 1.0), c(0.0, 1.0)];
+        let knots = [0.0, 0.0, 0.0, 1.0, 1.0, 1.0];
+        let out = sample_nurbs(&cps, 2, &knots, &[1.0, FRAC_1_SQRT_2, 1.0], false);
+        for s in &out {
+            assert!(
+                (s.x() * s.x() + s.y() * s.y() - 1.0).abs() < 1e-12,
+                "{s:?} is off the circle"
+            );
+        }
+        let mid = out[out.len() / 2];
+        assert!(
+            mid.distance_to(&c(FRAC_1_SQRT_2, FRAC_1_SQRT_2)) < 1e-12,
+            "middle was {mid:?}"
+        );
+        assert!(out[0].distance_to(&c(1.0, 0.0)) < 1e-12, "start {:?}", out[0]);
+        let end = out.last().unwrap();
+        assert!(end.distance_to(&c(0.0, 1.0)) < 1e-12, "end {end:?}");
+    }
+
+    /// The standard 9-point rational quadratic full circle: every sample must
+    /// lie on the unit circle.
+    #[test]
+    fn nurbs_full_circle_stays_on_the_unit_circle() {
+        use std::f64::consts::FRAC_1_SQRT_2 as R;
+        let cps = vec![
+            c(1.0, 0.0),
+            c(1.0, 1.0),
+            c(0.0, 1.0),
+            c(-1.0, 1.0),
+            c(-1.0, 0.0),
+            c(-1.0, -1.0),
+            c(0.0, -1.0),
+            c(1.0, -1.0),
+            c(1.0, 0.0),
+        ];
+        let weights = [1.0, R, 1.0, R, 1.0, R, 1.0, R, 1.0];
+        let knots = [0.0, 0.0, 0.0, 1.0, 1.0, 2.0, 2.0, 3.0, 3.0, 4.0, 4.0, 4.0];
+        let out = sample_nurbs(&cps, 2, &knots, &weights, false);
+        assert!(out.len() > 100, "sampled {} points", out.len());
+        let err = max_radius_error(&out);
+        assert!(err < 1e-12, "largest radius error {err}");
+    }
+
+    /// Unit weights are an ordinary B-spline, open or closed.
+    #[test]
+    fn nurbs_with_unit_weights_matches_bspline() {
+        let cps = vec![c(0.0, 0.0), c(10.0, 20.0), c(20.0, -10.0), c(30.0, 5.0), c(40.0, 12.0)];
+        for closed in [false, true] {
+            for degree in [2u16, 3] {
+                let a = sample_nurbs(&cps, degree, &[], &[1.0; 5], closed);
+                let b = sample_bspline(&cps, degree, &[], closed);
+                assert_eq!(a.len(), b.len(), "deg {degree} closed {closed}");
+                for (x, y) in a.iter().zip(&b) {
+                    assert!(
+                        x.distance_to(y) < 1e-12,
+                        "deg {degree} closed {closed}: {x:?} vs {y:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// Wrong-length, zero, negative and NaN weights fall back to sample_bspline
+    /// exactly, open and closed.
+    #[test]
+    fn nurbs_bad_weights_fall_back_to_bspline_exactly() {
+        let cps = vec![c(0.0, 0.0), c(10.0, 20.0), c(20.0, -10.0), c(30.0, 5.0)];
+        let bad: [&[f64]; 4] = [
+            &[1.0, 2.0, 3.0],
+            &[1.0, 0.0, 1.0, 1.0],
+            &[1.0, -2.0, 1.0, 1.0],
+            &[1.0, f64::NAN, 1.0, 1.0],
+        ];
+        for closed in [false, true] {
+            let want = sample_bspline(&cps, 3, &[], closed);
+            for w in bad {
+                let got = sample_nurbs(&cps, 3, &[], w, closed);
+                assert_eq!(got, want, "weights {w:?} closed {closed}");
+            }
+        }
+    }
+
+    /// A closed weighted spline meets its own start, like the unweighted one.
+    #[test]
+    fn closed_nurbs_returns_to_its_start() {
+        let cps = vec![c(0.0, 0.0), c(20.0, 0.0), c(20.0, 20.0), c(0.0, 20.0)];
+        let out = sample_nurbs(&cps, 3, &[], &[1.0, 2.0, 1.0, 0.5], true);
+        let first = out.first().unwrap();
+        let last = out.last().unwrap();
+        let gap = ((last.x() - first.x()).powi(2) + (last.y() - first.y()).powi(2)).sqrt();
+        assert!(gap < 1e-6, "closed weighted curve gap was {gap}");
+    }
+
+    /// A heavier weight pulls the curve closer to its control point.
+    #[test]
+    fn heavier_weight_pulls_the_curve_toward_its_control_point() {
+        let cps = vec![c(0.0, 0.0), c(20.0, 0.0), c(20.0, 20.0), c(0.0, 20.0)];
+        let nearest = |w: &[f64]| {
+            sample_nurbs(&cps, 3, &[], w, true)
+                .iter()
+                .map(|s| s.distance_to(&cps[0]))
+                .fold(f64::INFINITY, f64::min)
+        };
+        let light = nearest(&[1.0, 1.0, 1.0, 1.0]);
+        let heavy = nearest(&[4.0, 1.0, 1.0, 1.0]);
+        assert!(heavy < light, "heavy {heavy} should be closer than light {light}");
     }
 }
